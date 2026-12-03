@@ -464,7 +464,7 @@ function renderDrawer(l) {
   const e = l.enrichment;
   const draftSubject = l.outreachSubject || `Quick note re: ${l.name} / ${l.contact?.name || 'founding team'}`;
   const draftBody = l.emailDraft || l.pitch || '';
-  const primaryEmail = l.contact?.email || l.contacts?.find((c) => c.email && !c.dnc)?.email || l.inboxes?.[0] || '';
+  const primaryEmail = l.contact?.email || l.contacts?.find((c) => c.email && !c.dnc)?.email || '';
 
   $('#drawer').innerHTML = `
   <div class="d-head">
@@ -538,8 +538,7 @@ function renderDrawer(l) {
         <div><span>Investors</span>${esc(l.funding?.investors?.join(', ') || '-')}</div>
         <div><span>Team Size</span>${esc(l.team ? `~${l.team.label} people` : 'Unknown')}</div>
         <div><span>Tech Stack</span>${esc((l.techStack || []).join(', ') || 'Not detected on homepage')}</div>
-        <div><span>ATS / Job Board</span>${esc(e?.careersAts || 'Unknown')}</div>
-        ${e?.emails?.length ? `<div><span>Contact inboxes</span>${esc(e.emails.join(', '))}</div>` : ''}
+        <div><span>ATS / Job Board</span>${esc(e?.ats || 'Unknown')}</div>
         <div><span>Description</span>${esc(l.description || '-')}</div>
       </div></div>
 
@@ -700,7 +699,7 @@ function renderDrawer(l) {
 // ---------- decision makers (Founders & CTOs) ----------
 const liSearch = (q) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(q)}`;
 const gSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-const SRC_LABEL = { sprouts: 'Sprouts', news: 'news', article: 'funding news', website: 'startup site', yc: 'Y Combinator', apollo: 'Apollo', manual: 'added manually' };
+const SRC_LABEL = { news: 'news', article: 'funding news', website: 'startup site', yc: 'Y Combinator', apollo: 'Apollo', manual: 'added manually' };
 
 function peoplePanel(l) {
   const prov = l.emailProviders;
@@ -731,7 +730,6 @@ function peoplePanel(l) {
     <div class="target"><b>Outbound Target:</b> ${esc((l.target?.roles || []).join(' → '))}<div class="muted small">${esc(l.target?.reason || '')}</div></div>
     ${people.length ? people.map(person).join('') : `<div class="muted small" style="margin:10px 0">No named founders yet. Click "Research site" or add a founder below.</div>`}
     <div class="role-links"><span class="muted small">Quick LinkedIn search:</span> ${roleLinks}</div>
-    ${l.inboxes?.length ? `<div class="small" style="margin-top:8px"><span class="muted">Company inboxes:</span> ${l.inboxes.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join(', ')}</div>` : ''}
     <details class="add-person"><summary class="small link">Add founder manually</summary>
       <form id="addPerson" class="add-grid" style="margin-top:8px"><input class="input" name="name" placeholder="Full name (e.g. Rahul Sharma)" required><input class="input" name="role" placeholder="Role (e.g. Co-founder & CTO)"><input class="input" name="email" type="email" placeholder="Direct work email"><button class="btn small primary">Add</button></form>
     </details>
@@ -770,7 +768,7 @@ $('#drawerWrap').addEventListener('click', (e) => { if (e.target.id === 'drawerW
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
 
 // ---------- reddit hiring posts ----------
-const rd = { mode: 'inbox', items: [], status: 'open', band: '', segment: '', intent: '', q: '', sel: null, meta: null };
+const rd = { mode: 'inbox', items: [], status: 'open', band: '', q: '', sel: null, meta: null };
 const RD_STATUS = [['open', 'Fresh Posts'], ['lead', 'Qualified Target'], ['replied', 'Outreach Sent'], ['ignored', 'Ignored']];
 const RD_ACTIONS = [['replied', 'Mark Outreach Sent', 'R'], ['lead', 'Mark as Target', 'L'], ['ignored', 'Ignore', 'I']];
 const rdStatusOf = (i) => (i.status === 'new' ? 'open' : i.status);
@@ -812,7 +810,7 @@ function renderReddit() {
   if (!items.some((i) => i.id === rd.sel)) rd.sel = window.innerWidth > 900 ? items[0]?.id ?? null : null;
   $('#rdList').innerHTML = items.length ? items.map((i) => {
     const m = i.meta || {};
-    const meta = [sourceLabel(m.sub), ago(whenOf(i)).replace(' ago', ''), m.segmentLabel].filter(Boolean);
+    const meta = [sourceLabel(m.sub), ago(whenOf(i)).replace(' ago', '')];
     return `<button class="ib-row ${i.id === rd.sel ? 'sel' : ''}" role="option" aria-selected="${i.id === rd.sel}" data-id="${i.id}">
       <span class="sc ${i.band?.id}" title="${esc(i.band?.label)}">${i.score ?? 0}</span>
       <span class="ib-main"><span class="ib-title">${esc(i.title)}</span><span class="ib-meta">${meta.map(esc).join(' · ')}</span></span>
@@ -1003,7 +1001,6 @@ const WEIGHT_HELP = {
   techMatch: 'Tech stack match with candidate core skills',
   recency: 'Time since the latest dated hiring or funding publication',
   hasEmail: 'Verified founder or decision-maker email found',
-  novelty: 'Freshly discovered startup opportunity'
 };
 
 async function loadConfig() {
@@ -1045,7 +1042,7 @@ function renderConfigForm(c, learned = {}) {
     <div class="panel"><div class="panel-head"><h3>Outreach settings</h3></div>
       <div class="cfg-row"><span>Daily outbound quota</span>${range('dailyQuota', c.dailyQuota || 20, 5, 50)}</div>
       <div class="cfg-row"><span>Small team max headcount (founder direct hiring)</span>${range('contacts.smallTeamMax', c.contacts?.smallTeamMax || 50, 5, 200, 5)}</div>
-      <div class="cfg-field"><label>Email lookup provider (API key required on server)</label><select class="input" data-path="contacts.emailProvider">${['auto', 'apollo', 'hunter', 'sprouts'].map((v) => `<option value="${v}" ${c.contacts?.emailProvider === v ? 'selected' : ''}>${v === 'auto' ? 'Auto (whichever API key is configured)' : v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
+      <div class="cfg-field"><label>Email lookup provider (API key required on server)</label><select class="input" data-path="contacts.emailProvider">${['auto', 'apollo', 'hunter'].map((v) => `<option value="${v}" ${c.contacts?.emailProvider === v ? 'selected' : ''}>${v === 'auto' ? 'Auto (whichever API key is configured)' : v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
       <div class="cfg-row"><span>Monthly lookup cap</span>${range('contacts.monthlyLookupCap', c.contacts?.monthlyLookupCap || 100, 0, 1000, 10)}</div></div>`;
   $('#cfgRaw').value = JSON.stringify(c, null, 2);
 }

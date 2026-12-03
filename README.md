@@ -107,13 +107,14 @@ Every company is evaluated against a 100-point opportunity scoring model:
 
 | Factor | Weight | What it Evaluates |
 | :--- | :--- | :--- |
-| **Seed / Early Funding** | 30 pts | Recent Pre-Seed, Seed, Angel, or Series A funding (fresh capital deployed for hiring). |
-| **Hiring Signal** | 25 pts | Explicit hiring announcement, junior engineering opening, or active developer job posts. |
-| **Small Team** | 15 pts | Headcount $\le 50$. Founders make direct hiring decisions without HR friction. |
-| **Tech Stack Match** | 15 pts | Company's tech stack (React, Node, Python, Postgres, etc.) matches candidate's core skills. |
-| **Recency** | 10 pts | Signal discovered within the last 24–48 hours. Speed is everything. |
-| **Verified Email** | 10 pts | Verified founder work email readily available for instant outreach. |
-| **Novelty** | 5 pts | Freshly discovered startup opportunity. |
+| **Seed / Early Funding** | 30 pts | Recent Pre-Seed, Seed, Angel, or Series A funding, decaying with a 14-day half-life. |
+| **Hiring Signal** | 25 pts | Explicit hiring announcement, junior engineering opening, or open roles on the careers board. |
+| **Founder Hiring Access** | 20 pts | Small team (≤ 25 ideal, ≤ 60 good) where founders make direct hiring decisions. |
+| **Tech Stack Match** | 15 pts | Company's tech stack or coverage mentions your profile skills. |
+| **Freshness** | 10 pts | Latest dated funding or hiring publication: past hour, past day, or past week. |
+| **Contact Email Ready** | 5 pts | A verified founder or CTO work email is available. |
+
+Penalties apply to enterprises, late-stage rounds, negative news and non-tech businesses. The total is scaled by extraction confidence and a sector weight, which your 👍 / 👎 feedback nudges by up to ±0.25, then clamped to 0–100.
 
 *Weights and thresholds can be tuned live in the **Profile & Config** tab.*
 

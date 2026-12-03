@@ -14,7 +14,6 @@ export const SECTOR_RULES = [
   ['Healthtech', /\b(health|healthtech|medtech|clinic|pharma|diagnostic|hospital|medical|wellness)\b/i],
   ['Fintech', /\b(fintech|lending|nbfc|insurtech|wealth|neobank|credit|loans?|payments? (app|startup|platform)|stock broking|trading app)\b/i],
   ['Gaming', /\b(gaming|game studio|games?|esports)\b/i],
-  ['Exporter', /\b(exporters?|exports? (of|to)|export house|handicrafts?|textiles?|garments?|spices|seafood|carpets?|leather goods|gems?)\b/i],
   ['SaaS', /\b(saas|b2b software|software platform|crm|erp|api|devtools?|developer tools?|cloud|platform for (businesses|enterprises)|enterprise software|workflow|cybersecurity|security platform|observability|analytics platform)\b/i],
   ['Manufacturing', /\b(manufactur\w*|factory|industrial|electronics|semiconductors?|ev|electric vehicles?|drones?|aerospace|defence|robotics|hardware|chemicals?)\b/i],
   ['Logistics', /\b(logistics|shipping|supply chain|freight|warehous\w*|last-mile|cargo)\b/i],
@@ -30,23 +29,8 @@ export function guessSector(text) {
   return 'Other';
 }
 
-const MARKETS = [
-  ['US', /\b(us|u\.s\.|usa|united states|america|american|north america|silicon valley|new york|san francisco)\b/i],
-  ['UK', /\b(uk|u\.k\.|united kingdom|britain|london)\b/i],
-  ['UAE', /\b(uae|dubai|abu dhabi|emirates)\b/i],
-  ['Middle East', /\b(middle east|gcc|saudi|ksa|riyadh|qatar|oman|kuwait|bahrain|mena)\b/i],
-  ['Europe', /\b(europe|european|eu|germany|france|netherlands|spain|italy|nordics?)\b/i],
-  ['Southeast Asia', /\b(southeast asia|sea|singapore|indonesia|malaysia|thailand|vietnam|philippines)\b/i],
-  ['Australia', /\b(australia|new zealand|anz)\b/i],
-  ['Africa', /\b(africa|nigeria|kenya|south africa|egypt)\b/i],
-  ['Canada', /\b(canada|toronto)\b/i],
-  ['Japan', /\b(japan|tokyo)\b/i],
-  ['Global', /\b(global(ly)?|worldwide|international(ly)?|overseas|abroad|cross-border)\b/i],
-];
-
-export function detectMarkets(text) {
-  return MARKETS.filter(([, re]) => re.test(text)).map(([m]) => m);
-}
+// Expansion headlines ("X expands to the US") need an international destination.
+const INTERNATIONAL = /\b(us|u\.s\.|usa|united states|uk|united kingdom|uae|dubai|europe|singapore|global(ly)?|international(ly)?|overseas|abroad)\b/i;
 
 const STAGE_RE = /\b(pre-seed|pre seed|angel|seed|pre-series [a-e]|series [a-f]|bridge|debt|pre-ipo|grant)\b/i;
 export function normStage(s) {
@@ -93,7 +77,6 @@ function plausibleName(name, cfg) {
   if (/\b(co-?founder|founder|ceo|minister|chairman|md|missile|ministry|mutual fund|govt|government)\b/i.test(name)) return false;
   const lc = name.toLowerCase();
   if ((cfg.blocklist || []).some((b) => b.toLowerCase() === lc)) return false;
-  if ((cfg.competitors || []).some((b) => b.toLowerCase() === lc)) return false;
   return true;
 }
 
@@ -108,7 +91,7 @@ function heuristicLead(item, source, cfg) {
     : null;
   const showHn = item.title.match(/^Show HN:\s*(.+?)\s*(?:\s[–—-]\s|:|,|$)/);
   const h = item.title.match(/^(.*?)\s+(?:is\s+)?(?:hiring|hires|looking for|seeking|recruiting)\b/i);
-  const intlHere = detectMarkets(item.title).length > 0;
+  const intlHere = INTERNATIONAL.test(item.title);
   if (f && /raise|secure|bag|land|net|mop|pick|get|receive|close|scoop|garner|snag|grab|attract/i.test(f[2]) && (parseAmountUsdM(item.title) || STAGE_RE.test(text) || /fund|round|invest/i.test(text))) {
     name = cleanHead(f[1]); type = 'funding';
   } else if (inv && /round|invest|back|crore|mn|million|seed|series/i.test(item.title)) {
@@ -129,11 +112,9 @@ function heuristicLead(item, source, cfg) {
   const led = text.match(/led by ([A-Z][^,.;()]+?)(?:,|\.|;| and | with | along| alongside| to |$)/);
   if (led) investors.push(led[1].trim());
   const city = text.match(/\b(Bengaluru|Bangalore|Mumbai|Delhi|Gurugram|Gurgaon|Noida|Pune|Hyderabad|Chennai|Kolkata|Ahmedabad|Jaipur|Surat|Kochi|Chandigarh|Indore|Coimbatore)\b/)?.[1] || null;
-  // Strip the company's own name so "ReFit Global" is not read as a global signal.
+  // Strip the company's own name so "Hiring Labs" does not count as a hiring keyword.
   const textNoName = text.split(name).join(' ');
-  const markets = detectMarkets(textNoName);
   const hiringSignals = (cfg.keywords?.hiring || []).filter((k) => new RegExp(`\\b${escapeRe(k)}\\b`, 'i').test(textNoName));
-  const competitors = (cfg.competitors || []).filter((c) => new RegExp(`\\b${escapeRe(c)}\\b`, 'i').test(text));
   const enterprise = isEnterpriseName(name, cfg) || (amount_usd_m || 0) > 150 || /\b(listed|nse|bse|pre-ipo)\b/i.test(text);
 
   return {
@@ -141,14 +122,10 @@ function heuristicLead(item, source, cfg) {
     people: peopleFromText(text, name),
     team: teamFromText(text),
     website: null,
-    is_indian: true,
     city,
     sector: guessSector(text),
     size: enterprise ? 'enterprise' : 'startup',
     description: clip(item.summary || item.title, 220),
-    sells_intl: markets.length ? 'likely' : 'unknown',
-    markets: markets.filter((m) => m !== 'Global').concat(markets.includes('Global') ? ['Global'] : []),
-    payment_pain: null,
     confidence: type === 'funding' ? 0.6 : 0.45,
     event: {
       type,
@@ -159,7 +136,6 @@ function heuristicLead(item, source, cfg) {
       amount_usd_m,
       investors,
       signals: [...new Set(hiringSignals)].slice(0, 6),
-      competitors,
     },
   };
 }
@@ -180,23 +156,16 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function structuredLead(item, cfg) {
   const e = item.meta.entity;
-  const text = `${e.description || ''} ${e.industry || ''} ${item.summary || ''}`;
-  const markets = detectMarkets(text);
-  const b2b = /b2b|saas|developer|enterprise|api|infrastructure/i.test(e.industry || '');
   const hiring = Boolean(e.hiring);
   return {
     name: e.name,
     team: e.team_size ? { min: e.team_size, max: e.team_size, exact: true, evidence: `Team size listed on Y Combinator (${e.batch})` } : null,
     website: e.website,
     logo: e.logo,
-    is_indian: true,
     city: e.city,
     sector: guessSector(`${e.industry} ${e.description}`),
     size: 'startup',
     description: clip(e.description || item.summary, 220),
-    sells_intl: b2b || markets.length ? 'likely' : 'unknown',
-    markets: markets.length ? markets : b2b ? ['US', 'Global'] : [],
-    payment_pain: null,
     confidence: 0.88,
     event: {
       type: 'directory',
@@ -207,7 +176,6 @@ function structuredLead(item, cfg) {
       amount_usd_m: null,
       investors: ['Y Combinator'],
       signals: ['YC-backed', hiring ? 'actively hiring' : null, e.batch ? `YC ${e.batch}` : null].filter(Boolean),
-      competitors: [],
     },
   };
 }
@@ -231,21 +199,17 @@ const SCHEMA = () => ({
               properties: {
                 name: { type: 'STRING' },
                 website: { type: 'STRING', nullable: true },
-                is_indian: { type: 'BOOLEAN' },
                 city: { type: 'STRING', nullable: true },
                 sector: { type: 'STRING', enum: SECTORS_ENUM() },
                 size: { type: 'STRING', enum: ['micro', 'startup', 'sme', 'enterprise', 'unknown'] },
                 description: { type: 'STRING' },
-                sells_intl: { type: 'STRING', enum: ['yes', 'likely', 'unknown', 'no'] },
-                markets: { type: 'ARRAY', items: { type: 'STRING' } },
-                payment_pain: { type: 'STRING', nullable: true },
                 people: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING' }, role: { type: 'STRING' }, evidence: { type: 'STRING' } }, required: ['name', 'role'] } },
                 team_size: { type: 'INTEGER', nullable: true },
                 confidence: { type: 'NUMBER' },
                 event: {
                   type: 'OBJECT',
                   properties: {
-                    type: { type: 'STRING', enum: ['funding', 'expansion', 'launch', 'export', 'hiring', 'pain', 'partnership', 'acquisition', 'other'] },
+                    type: { type: 'STRING', enum: ['funding', 'expansion', 'launch', 'hiring', 'partnership', 'acquisition', 'other'] },
                     title: { type: 'STRING' },
                     summary: { type: 'STRING' },
                     stage: { type: 'STRING', nullable: true },
@@ -253,25 +217,12 @@ const SCHEMA = () => ({
                     amount_usd_m: { type: 'NUMBER', nullable: true },
                     investors: { type: 'ARRAY', items: { type: 'STRING' } },
                     signals: { type: 'ARRAY', items: { type: 'STRING' } },
-                    competitors: { type: 'ARRAY', items: { type: 'STRING' } },
                   },
-                  required: ['type', 'title', 'summary', 'investors', 'signals', 'competitors'],
+                  required: ['type', 'title', 'summary', 'investors', 'signals'],
                 },
               },
-              required: ['name', 'is_indian', 'sector', 'size', 'description', 'sells_intl', 'markets', 'confidence', 'event'],
+              required: ['name', 'sector', 'size', 'description', 'confidence', 'event'],
             },
-          },
-          intel: {
-            type: 'OBJECT',
-            nullable: true,
-            properties: {
-              category: { type: 'STRING', enum: ['regulatory', 'competitor', 'market', 'voice', 'payglocal'] },
-              title: { type: 'STRING' },
-              summary: { type: 'STRING' },
-              so_what: { type: 'STRING' },
-              importance: { type: 'INTEGER' },
-            },
-            required: ['category', 'title', 'summary', 'so_what', 'importance'],
           },
         },
         required: ['i', 'leads'],
@@ -282,14 +233,10 @@ const SCHEMA = () => ({
 });
 
 const SYSTEM = `You are the startup talent intelligence analyst for an ambitious software engineer looking for high-growth early-stage startups to join.
-Target companies: Startups (especially Seed, Pre-Seed, Angel, Series A, and Y Combinator companies) that recently raised funding or are hiring AI, backend, full-stack, SDE I or software interns with 0–2 years of experience. Separate funding prospects from advertised roles. Skip senior-only openings and job-seeker posts.
+Target companies: Startups (especially Seed, Pre-Seed, Angel, Series A, and Y Combinator companies) that recently raised funding or are hiring AI, backend, full-stack, SDE I or software interns with 0–2 years of experience. Skip senior-only openings and job-seeker posts.
 
-Your job for each news item / post:
-1. "leads": extract ONLY real, specifically named operating startups/companies that are the SUBJECT of the item (raising money, launching products, or hiring). Never extract investors, venture capital firms, publishers, or government bodies. Skip roundups unless one startup is clearly the focus.
-   - is_indian: true if founded/operating in India or remote-friendly.
+For each news item / post, return "leads": ONLY real, specifically named operating startups/companies that are the SUBJECT of the item (raising money, launching products, or hiring). Never extract investors, venture capital firms, publishers, or government bodies. Skip roundups unless one startup is clearly the focus.
    - size: "startup", "sme", or "enterprise".
-   - sells_intl: "yes" if building for global markets/US, "likely", or "unknown".
-   - markets: target regions (e.g. "US", "Global", "India").
    - event.type: "funding", "hiring", "launch", "expansion", or "other".
    - event.amount_usd_m: amount raised in USD millions (convert INR at 85/USD; 1 crore = 10,000,000 INR). null if not stated.
    - event.stage: e.g. "Pre-Seed", "Seed", "Pre-Series A", "Series A", "Series B", or null.
@@ -297,7 +244,6 @@ Your job for each news item / post:
    - people: founders, co-founders, CEO, CTO, or Head of Engineering named in the item, with role and a short verbatim quote as evidence. Never investors or journalists.
    - team_size: headcount only if stated (e.g. "15-member team"), else null.
    - confidence: 0..1 that this is a real operating startup.
-2. "intel": set only for notable startup ecosystem shifts or founder moves. Otherwise null.
 Return one result per input item index "i". Be precise and conservative. Do not invent websites; only include a website if the item states it or it is unambiguous.`;
 
 function feedbackHints() {
@@ -320,11 +266,14 @@ async function llmBatch(batch) {
   const prompt = `${feedbackHints()}\nItems:\n\n${lines.join('\n\n')}`;
   const out = await llm.json(SYSTEM, prompt, SCHEMA());
   const byIdx = new Map((out.results || []).map((r) => [r.i, r]));
-  return batch.map((_, i) => byIdx.get(i) || { i, leads: [], intel: null });
+  return batch.map((_, i) => byIdx.get(i) || { i, leads: [] });
 }
 
 // ---------- public ----------
-// batch: [{ item, source, route }] -> [{ leads: [], intel: null|{} , via }]
+// A Reddit post that passed the hiring classifier is stored for the Reddit inbox, whatever extraction finds.
+const redditPost = ({ item, cls }) => (cls ? { ...cls, title: item.title, summary: clip(item.summary || '', 400) } : null);
+
+// batch: [{ item, source, route, cls }] -> [{ leads: [], intel: null|{}, via }]
 export async function extractBatch(batch) {
   const cfg = getConfig();
   const results = new Array(batch.length);
@@ -345,11 +294,7 @@ export async function extractBatch(batch) {
     try {
       const out = await llmBatch(needLlm.map((idx) => batch[idx]));
       needLlm.forEach((idx, k) => {
-        const r = out[k];
-        const cls = batch[idx].cls;
-        // The LLM can veto or sharpen the rules verdict; rules keep the Reddit score and tags.
-        const intel = r.intel && cls ? { ...cls, ...r.intel, category: cls.category === 'voice' ? 'voice' : r.intel.category, meta: cls.meta, score: cls.score } : null;
-        results[idx] = { leads: (r.leads || []).map(cleanLlmLead), intel, via: 'llm' };
+        results[idx] = { leads: (out[k].leads || []).map(cleanLlmLead), intel: redditPost(batch[idx]), via: 'llm' };
       });
       return results;
     } catch {
@@ -358,14 +303,10 @@ export async function extractBatch(batch) {
   }
 
   for (const idx of needLlm) {
-    const { item, source, route, cls } = batch[idx];
-    if (route === 'intel' || route === 'voice') {
-      const lead = route === 'voice' ? null : heuristicLead(item, source, cfg);
-      results[idx] = { leads: lead ? [lead] : [], intel: cls ? { ...cls, title: item.title, summary: clip(item.summary || '', 400) } : null, via: 'rules' };
-    } else {
-      const lead = heuristicLead(item, source, cfg);
-      results[idx] = { leads: lead ? [lead] : [], intel: null, via: 'rules' };
-    }
+    const b = batch[idx];
+    // Reddit posts rarely name a company in the headline, so the headline rules only run on news.
+    const lead = b.route === 'voice' ? null : heuristicLead(b.item, b.source, cfg);
+    results[idx] = { leads: lead ? [lead] : [], intel: redditPost(b), via: 'rules' };
   }
   return results;
 }
@@ -376,8 +317,7 @@ function cleanLlmLead(l) {
     website: l.website && domainOf(l.website) ? l.website : null,
     people: (l.people || []).slice(0, 6),
     team: l.team_size ? { min: l.team_size, max: l.team_size, exact: true, evidence: 'Headcount stated in news coverage' } : null,
-    markets: [...new Set(l.markets || [])],
     confidence: Math.max(0, Math.min(1, Number(l.confidence) || 0.5)),
-    event: { ...l.event, stage: normStage(l.event?.stage) || l.event?.stage || null, investors: l.event?.investors || [], signals: l.event?.signals || [], competitors: l.event?.competitors || [] },
+    event: { ...l.event, stage: normStage(l.event?.stage) || l.event?.stage || null, investors: l.event?.investors || [], signals: l.event?.signals || [] },
   };
 }

@@ -48,7 +48,8 @@ export const DEFAULT_CONFIG = {
   recencyHalfLifeDays: 14,
   sectors: {
     'AI': 1.0, 'SaaS': 1.0, 'DevTools': 1.0, 'Fintech': 0.95, 'Healthtech': 0.85,
-    'Edtech': 0.8, 'E-commerce': 0.8, 'Gaming': 0.8, 'Logistics': 0.75, 'Other': 0.3,
+    'Edtech': 0.8, 'E-commerce': 0.8, 'Marketplace': 0.8, 'Gaming': 0.8, 'Media': 0.7, 'Travel': 0.7,
+    'Logistics': 0.75, 'Manufacturing': 0.6, 'IT Services': 0.4, 'Other': 0.3,
     'F&B': 0.0, 'Retail & D2C': 0.1, 'Real Estate': 0.0, 'Agency': 0.2
   },
   keywords: {
@@ -69,7 +70,6 @@ export const DEFAULT_CONFIG = {
     'Zomato', 'Swiggy', 'Ola', 'Byju', 'Bharti', 'Airtel', 'Jio', 'HDFC', 'ICICI', 'SBI', 'Axis', 'Kotak', 'Bajaj', 'Birla',
     'Vedanta', 'ITC', 'Hindustan Unilever', 'Larsen', 'L&T', 'Nykaa', 'PhonePe', 'Meesho', 'Zepto'
   ],
-  competitors: [],
   blocklist: [
     'Inc42', 'YourStory', 'Entrackr', 'TechCrunch', 'Economic Times', 'Moneycontrol', 'Mint', 'Reuters', 'Bloomberg',
     'Peak XV', 'Sequoia', 'Accel', 'Blume', 'Blume Ventures', 'Nexus', 'Elevation', 'Lightspeed', 'Matrix Partners', 'Kalaari',
@@ -86,7 +86,7 @@ export const DEFAULT_CONFIG = {
   contacts: {
     smallTeamMax: 50,          // up to 50: target Founder / Co-Founder / CEO / CTO
     midTeamMax: 200,           // 51-200: target CTO / VP Engineering / Head of Product
-    emailProvider: 'auto',     // auto | sprouts | apollo | hunter
+    emailProvider: 'auto',     // auto | apollo | hunter
     monthlyLookupCap: 200,     // paid email lookups per month
     autoFindEmailMinScore: 0, // auto find email for top scoring targets
   },

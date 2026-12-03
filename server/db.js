@@ -21,11 +21,6 @@ export function inWorkspace(id, fn) {
 
 export const inCatalog = (fn) => scope.run(null, fn);
 
-function addColumn(db, table, column, type) {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!columns.some(({ name }) => name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-}
-
 function openDatabase(filename, catalog = false) {
   fs.mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
@@ -44,8 +39,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  kind TEXT NOT NULL,                -- rss | gnews | reddit | hn | yc
-  category TEXT NOT NULL DEFAULT 'leads', -- leads | intel | voice
+  kind TEXT NOT NULL,                     -- a fetcher in sources/index.js
+  category TEXT NOT NULL DEFAULT 'leads', -- leads | voice (Reddit hiring posts)
   params TEXT NOT NULL DEFAULT '{}',
   enabled INTEGER NOT NULL DEFAULT 1,
   cadence_min INTEGER NOT NULL DEFAULT 60,
@@ -75,7 +70,7 @@ CREATE TABLE IF NOT EXISTS raw_items (
   summary TEXT,
   published_at TEXT,
   fetched_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  status TEXT NOT NULL DEFAULT 'new', -- new | filtered | dup | processing | done | error
+  status TEXT NOT NULL DEFAULT 'new', -- new | filtered | dup | processing | done
   prefilter TEXT,
   meta TEXT,
   note TEXT
@@ -96,22 +91,27 @@ CREATE TABLE IF NOT EXISTS companies (
   website TEXT,
   logo TEXT,
   size TEXT,
-  is_indian INTEGER NOT NULL DEFAULT 1,
-  sells_intl TEXT,
-  markets TEXT NOT NULL DEFAULT '[]',
+  team TEXT,                          -- { min, max, exact, source, url, evidence, at }
+  tech_stack TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'new', -- new | reviewed | contacted | qualified | dismissed
+  application_status TEXT NOT NULL DEFAULT 'new', -- new | sent | replied | interview | offer | rejected | archived
   feedback INTEGER NOT NULL DEFAULT 0,
   score INTEGER NOT NULL DEFAULT 0,
   breakdown TEXT NOT NULL DEFAULT '[]',
   why TEXT,
-  pitch TEXT,
+  pitch TEXT,                         -- generated draft body
+  pitch_subject TEXT,                 -- generated draft subject
+  email_draft TEXT,                   -- the user's edited body (wins over pitch)
+  outreach_subject TEXT,              -- the user's edited subject (wins over pitch_subject)
   enrichment TEXT,
   enriched_at TEXT,
+  people_checked_at TEXT,
   notes TEXT NOT NULL DEFAULT '',
   confidence REAL NOT NULL DEFAULT 0.5,
+  sent_at TEXT,
+  follow_up_at TEXT,
   first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   last_event_at TEXT,
-  seen_at TEXT,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_comp_norm ON companies(norm_name);
@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS events (
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   raw_item_id INTEGER,
   source_id TEXT,
-  type TEXT NOT NULL, -- funding | expansion | launch | export | hiring | pain | partnership | acquisition | directory | other
+  type TEXT NOT NULL, -- funding | hiring | launch | expansion | partnership | acquisition | directory | other
   title TEXT NOT NULL,
   summary TEXT,
   url TEXT,
@@ -131,9 +131,7 @@ CREATE TABLE IF NOT EXISTS events (
   amount_text TEXT,
   amount_usd_m REAL,
   investors TEXT NOT NULL DEFAULT '[]',
-  markets TEXT NOT NULL DEFAULT '[]',
   signals TEXT NOT NULL DEFAULT '[]',
-  competitors TEXT NOT NULL DEFAULT '[]',
   confidence REAL NOT NULL DEFAULT 0.5,
   corroborations INTEGER NOT NULL DEFAULT 1,
   extra_urls TEXT NOT NULL DEFAULT '[]',
@@ -144,16 +142,20 @@ CREATE INDEX IF NOT EXISTS idx_events_raw ON events(raw_item_id);
 CREATE INDEX IF NOT EXISTS idx_events_company ON events(company_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 
+-- Reddit hiring posts (category 'voice') with their triage state.
 CREATE TABLE IF NOT EXISTS intel (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   raw_item_id INTEGER,
   source_id TEXT,
-  category TEXT NOT NULL, -- regulatory | competitor | market | voice
+  category TEXT NOT NULL,
   title TEXT NOT NULL,
   summary TEXT,
   so_what TEXT,
   importance INTEGER NOT NULL DEFAULT 2, -- 1..3
   url TEXT,
+  meta TEXT,                             -- sub, signals, contact email
+  score INTEGER,                         -- 0..100
+  status TEXT NOT NULL DEFAULT 'new',    -- new | replied | lead | ignored
   published_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -177,10 +179,8 @@ CREATE TABLE IF NOT EXISTS llm_usage (
   tokens_out INTEGER NOT NULL DEFAULT 0,
   failures INTEGER NOT NULL DEFAULT 0
 );
-`);
 
-// People at a company we might reach out to. Every row records where it came from (DPDP provenance).
-  db.exec(`
+-- People at a company we might reach out to. Every row records where it came from.
 CREATE TABLE IF NOT EXISTS contacts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -188,7 +188,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   norm_name TEXT NOT NULL,
   role TEXT,
   email TEXT,
-  email_status TEXT,          -- verified | risky (accept-all domain) | null
+  email_status TEXT,          -- verified | risky (accept-all domain) | manual | null
   email_source TEXT,          -- apollo | hunter | manual
   email_checked_at TEXT,
   linkedin TEXT,
@@ -215,61 +215,21 @@ CREATE TABLE IF NOT EXISTS outreach_log (
 );
 CREATE INDEX IF NOT EXISTS idx_outreach_sent ON outreach_log(sent_at);
 CREATE INDEX IF NOT EXISTS idx_outreach_company ON outreach_log(company_id);
-`);
 
-  // Additive migrations for databases created by earlier versions (e.g. the Railway volume).
-  addColumn(db, 'companies', 'team', 'TEXT');           // { min, max, exact, source, url, evidence, at }
-  addColumn(db, 'companies', 'people_checked_at', 'TEXT');
-  addColumn(db, 'companies', 'application_status', "TEXT NOT NULL DEFAULT 'new'"); // new | sent | replied | interview | offer | rejected | archived
-  addColumn(db, 'companies', 'sent_at', 'TEXT');
-  addColumn(db, 'companies', 'follow_up_at', 'TEXT');
-  addColumn(db, 'companies', 'tech_stack', "TEXT NOT NULL DEFAULT '[]'");
-  addColumn(db, 'companies', 'email_draft', 'TEXT');
-  addColumn(db, 'companies', 'outreach_subject', 'TEXT');
-  addColumn(db, 'companies', 'pitch_subject', 'TEXT');
-  addColumn(db, 'companies', 'role_match', 'TEXT');
-  addColumn(db, 'intel', 'meta', 'TEXT');                // classifier tags: topic, or Reddit sub/segment/intent/signals
-  addColumn(db, 'intel', 'score', 'INTEGER');            // Reddit buyer-intent score 0..100
-  addColumn(db, 'intel', 'status', "TEXT NOT NULL DEFAULT 'new'"); // Reddit triage: new | replied | lead | ignored
-  addColumn(db, 'intel', 'coverage', 'INTEGER NOT NULL DEFAULT 1'); // how many outlets ran the same story
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  entry TEXT NOT NULL
+);
 
-  db.exec(`CREATE TABLE IF NOT EXISTS traction (
-  company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
-  domain TEXT NOT NULL,
-  data TEXT,
-  error TEXT,
-  cost REAL NOT NULL DEFAULT 0,
-  fetched_at TEXT NOT NULL
-)`);
+CREATE TABLE IF NOT EXISTS job_state (
+  raw_id INTEGER PRIMARY KEY REFERENCES raw_items(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('saved','applied','dismissed'))
+);
 
-  db.exec(`CREATE TABLE IF NOT EXISTS sprouts_company (
-  company_id INTEGER PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
-  domain TEXT NOT NULL,
-  found INTEGER NOT NULL,
-  data TEXT,          -- normalised fields shown in the UI
-  raw TEXT,           -- the record as returned, so field mapping can be fixed later without paying again
-  fetched_at TEXT NOT NULL
-)`);
-  // Ledger of every request, the basis for caps and the usage line in the UI.
-  db.exec(`CREATE TABLE IF NOT EXISTS sprouts_calls (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  kind TEXT NOT NULL,       -- account | contact | enrich
-  company_id INTEGER,
-  contact_id INTEGER,
-  records INTEGER NOT NULL DEFAULT 0,
-  ok INTEGER NOT NULL DEFAULT 1,
-  at TEXT NOT NULL
-)`);
-  addColumn(db, 'contacts', 'sprouts_checked_at', 'TEXT');
-  db.exec(`
-  CREATE TABLE IF NOT EXISTS activity (
-    id INTEGER PRIMARY KEY,
-    entry TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS job_state (
-    raw_id INTEGER PRIMARY KEY REFERENCES raw_items(id) ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK (status IN ('saved','applied','dismissed'))
-  );
+-- Caches of removed paid integrations (DataForSEO, Sprouts).
+DROP TABLE IF EXISTS traction;
+DROP TABLE IF EXISTS sprouts_company;
+DROP TABLE IF EXISTS sprouts_calls;
 `);
   if (catalog) db.exec(`
     PRAGMA secure_delete = ON;

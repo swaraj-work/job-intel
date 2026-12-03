@@ -1,6 +1,5 @@
 // Cheap regex gate in front of the LLM. Drops roughly 80-90% of items.
-import { classifyIntel, classifyReddit } from './intel.js';
-
+import { classifyReddit } from './intel.js';
 import { matchOpening } from './opportunities.js';
 
 const RE = {

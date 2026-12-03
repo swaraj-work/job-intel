@@ -154,7 +154,7 @@ const STAGE_TEAM = {
   'Pre-Seed': [2, 15], Angel: [2, 15], Seed: [5, 40], 'Pre-Series A': [10, 50], 'Series A': [20, 120],
   'Pre-Series B': [40, 200], 'Series B': [60, 300], 'Series C': [150, 800], 'Series D': [300, 2000],
 };
-const SOURCE_RANK = { manual: 6, apollo: 5, sprouts: 5, yc: 5, website: 4, article: 3, news: 3, stage: 1 };
+const SOURCE_RANK = { manual: 6, apollo: 5, yc: 5, website: 4, article: 3, news: 3, stage: 1 };
 
 export function bandOf(team) {
   if (!team) return null;
@@ -428,14 +428,6 @@ export async function researchPeople(companyId, { siteHtml, siteUrl } = {}) {
   if (ld.people.length) result.contactsAdded += saveContacts(companyId, ld.people, { source: 'website', url: siteUrl, confidence: 0.8 });
   if (!result.team && ld.team) result.team = { ...ld.team, source: 'website', url: siteUrl };
   if (result.team) saveTeam(companyId, result.team);
-
-  // Hiring abroad is a strong expansion signal: record it as an event once a month.
-  const intlRoles = (result.openRoles?.titles || []).filter((t) => /international|global|\b(us|usa|uk|uae|emea|apac|europe|dubai|singapore|north america)\b|export|overseas/i.test(t));
-  if (intlRoles.length && !q.get(`SELECT 1 FROM events WHERE company_id = ? AND type = 'hiring' AND created_at > ?`, companyId, new Date(Date.now() - 30 * 86400000).toISOString())) {
-    q.run(`INSERT INTO events(company_id, source_id, type, title, summary, url, signals, confidence, occurred_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-      companyId, 'website', 'hiring', `Hiring for international roles (${intlRoles.length} open)`, intlRoles.slice(0, 4).join('; '), result.openRoles.url,
-      JSON.stringify(['hiring for international roles']), 0.8, nowIso());
-  }
 
   q.run('UPDATE companies SET people_checked_at = ? WHERE id = ?', nowIso(), companyId);
   const total = q.get('SELECT COUNT(*) n FROM contacts WHERE company_id = ?', companyId).n;

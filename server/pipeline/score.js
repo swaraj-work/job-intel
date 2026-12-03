@@ -110,7 +110,9 @@ export function computeScore(company, events, cfg = getConfig(), learned = getSe
     parts.push({ key: 'negativeNews', label: 'Negative news', points: P.negativeNews, max: 0, detail: neg.join(', ') });
   }
 
-  const sectorWeight = cfg.sectors?.[company.sector] != null ? cfg.sectors[company.sector] : (cfg.sectors?.['Other'] || 0.3);
+  const baseSectorWeight = cfg.sectors?.[company.sector] ?? cfg.sectors?.Other ?? 0.3;
+  // Thumbs up/down nudge a sector by up to ±0.25 (see learnFromFeedback in routes.js).
+  const sectorWeight = Math.max(0, Math.min(1, baseSectorWeight + (learned.sector?.[company.sector] || 0)));
   let total = parts.reduce((s, p) => s + p.points, 0);
   const conf = Math.max(0.5, Math.min(1, company.confidence || 0.6));
   total = Math.round(Math.max(0, Math.min(100, total * (0.8 + 0.2 * conf) * sectorWeight)));
@@ -148,4 +150,5 @@ export function rescore(companyId) {
 export function rescoreAll() {
   const all = q.all('SELECT id FROM companies');
   for (const { id } of all) rescore(id);
+  return all.length;
 }

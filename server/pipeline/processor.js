@@ -74,10 +74,7 @@ export async function processBatch() {
         }
       }
       if (leadsHere) q.run('UPDATE sources SET leads_total = leads_total + ? WHERE id = ?', leadsHere, b.source.id);
-      if (r.intel && saveIntel(r.intel, b.item, b.source, b.rawId)) {
-        stats.intelNew++;
-        bus.emit('intel', { title: r.intel.title || b.item.title, category: r.intel.category });
-      }
+      if (r.intel && saveIntel(r.intel, b.item, b.source, b.rawId)) stats.intelNew++;
       q.run(`UPDATE raw_items SET status='done', note=? WHERE id=?`, `${r.via}: ${(r.leads || []).length} lead(s)${r.intel ? ', intel' : ''}`, b.rawId);
     });
     for (const id of touched) rescore(id);
