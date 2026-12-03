@@ -188,14 +188,19 @@ test('Google sessions and workspace data stay isolated across accounts', async (
     const bob = { cookie: (await login('bob', userProfile.bob)).cookie };
     assert.equal((await request(aliceLogin.pending.path, { cookie: aliceLogin.pending.browser })).headers.get('location'), '/login?error=invalid');
     assert.deepEqual(await read('/api/me', alice), { name: 'Alice', email: 'alice@example.test' });
-    assert.equal((await read('/api/candidate', bob)).name, 'Bob');
-    assert.equal((await request('/api/candidate', {
-      ...alice, method: 'PUT', body: { name: 'Changed' }, headers: { origin: 'https://other.example.test' },
+    const profileName = async (account) => (await read('/api/profile', account)).profile.basics.name;
+    const saveSection = (account, section, value) => read('/api/profile', { ...account, method: 'PUT', body: { section, value } });
+    assert.equal(await profileName(bob), 'Bob');
+    assert.equal((await request('/api/profile', {
+      ...alice, method: 'PUT', body: { section: 'basics', value: { name: 'Changed' } }, headers: { origin: 'https://other.example.test' },
     })).status, 403);
-    await read('/api/candidate', { ...alice, method: 'PUT', body: { name: 'Alice Candidate', skills: ['Python'], location: 'Bengaluru' } });
-    await read('/api/candidate', { ...bob, method: 'PUT', body: { targetRoles: ['Full Stack Developer'], skills: ['React'], location: 'Mumbai' } });
+    await saveSection(alice, 'basics', { name: 'Alice Candidate' });
+    await saveSection(alice, 'skills', { list: ['Python'] });
+    await saveSection(alice, 'preferences', { locations: ['Bengaluru'] });
+    await saveSection(bob, 'preferences', { roles: ['Full Stack Developer'], locations: ['Mumbai'] });
+    await saveSection(bob, 'skills', { list: ['React'] });
     await read('/api/job-preferences', { ...alice, method: 'PUT', body: { jobHours: '1', jobView: 'saved' } });
-    assert.equal((await read('/api/candidate', alice)).name, 'Alice Candidate');
+    assert.equal(await profileName(alice), 'Alice Candidate');
     assert.deepEqual(await read('/api/job-preferences', bob), {});
 
     const aliceJob = (await read('/api/opportunities', alice)).openings[0];
@@ -341,7 +346,7 @@ test('Google sessions and workspace data stay isolated across accounts', async (
     await read('/auth/logout', { ...alice, method: 'POST' });
     assert.equal((await request('/api/me', alice)).status, 401);
     const newLogin = await login('alice-new-email', { ...userProfile.alice, email: 'new-alice@example.test' });
-    assert.equal((await read('/api/candidate', { cookie: newLogin.cookie })).name, 'Alice Candidate');
+    assert.equal(await profileName({ cookie: newLogin.cookie }), 'Alice Candidate');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 2);
     const deleting = { cookie: newLogin.cookie };
     const otherDevice = { cookie: (await login('alice-other-device', { ...userProfile.alice, email: 'new-alice@example.test' })).cookie };
@@ -389,7 +394,7 @@ test('Google sessions and workspace data stay isolated across accounts', async (
     assert.equal((await read('/api/opportunities?hours=tracked', bob)).openings[0].status, 'applied');
 
     const returning = { cookie: (await login('alice-returning', userProfile.alice)).cookie };
-    assert.equal((await read('/api/candidate', returning)).name, 'Alice');
+    assert.equal(await profileName(returning), 'Alice');
     assert.deepEqual((await read('/api/opportunities?hours=tracked', returning)).openings, []);
     const freshId = db.prepare('SELECT id FROM users WHERE google_sub = ?').get(userProfile.alice.sub).id;
     assert.notEqual(freshId, aliceId);

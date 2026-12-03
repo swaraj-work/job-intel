@@ -11,6 +11,18 @@ The default **Latest jobs** inbox tracks AI, backend, full-stack, SDE I and soft
 - To monitor X, set `X_BEARER_TOKEN`. For additional board coverage, set `SERPAPI_API_KEY`. Indexed results link to the provider’s application page. Both integrations use the service’s search quota. The server enables their built-in sources when credentials are set. [X recent search](https://docs.x.com/x-api/posts/search/quickstart/recent-search) · [Google Jobs provider](https://serpapi.com/google-jobs-api)
 - New high-frequency sources generally poll every 10–20 minutes. The inbox refreshes every 30 seconds while visible. Host throttling and third-party indexing can delay discovery.
 
+## Profile and onboarding
+
+After the first sign-in, a short setup builds your profile. Every step is optional, and **Skip setup** is always available.
+
+1. **AI key**: paste your own Groq or Gemini key. It is tested, then stored encrypted in your workspace and used only for your account. Without one, the server's key is used if set, otherwise rules.
+2. **Start with what you have**: a resume PDF, your LinkedIn *Save to PDF* export, or a few lines about yourself. The AI fills the later steps; imports only fill empty fields and never duplicate jobs or projects. Only the extracted details are kept, not the file.
+3. **About you, preferences, skills, experience, projects, achievements**: after each step the AI shows a polished version (*Use my original wording* switches back) and may ask up to three optional follow-up questions. Answers become part of what the AI knows about you.
+4. **Links**: GitHub (public API), portfolio and blog pages, the X bio and Codeforces rating are read and summarised. LinkedIn and LeetCode need a sign-in, so they are kept as links.
+5. **Story and pitch**: the AI writes a one-line pitch and an *About me* document, and shows a sample email to one of your real matches, with *Shorter*, *More casual*, *More formal* and *Use another project*.
+
+The profile drives job matching, scoring, and every email draft, which mentions the project closest to the company's stack. Edit any section later from **Profile**, or run the setup again.
+
 ## The 20-Emails-A-Day Strategy
 
 ```
@@ -71,7 +83,8 @@ In Google Cloud, create a **Web application** OAuth client with an external audi
 
 Key configuration options:
 - `PORT`: Server port (default: `4300`)
-- `GROQ_API_KEY` or `GEMINI_API_KEY`: Enables LLM extraction and bespoke email personalization (if omitted, high-speed heuristic rules run with zero cost).
+- `GROQ_API_KEY` or `GEMINI_API_KEY`: a server-wide AI key. Each account can instead save its own key in **Profile**, which is used first. Without any key, rule-based extraction and templates run at no cost.
+- `APP_SECRET_KEY`: encrypts saved AI keys. If unset, a key file is created next to the database; keep it with the data.
 - `APOLLO_API_KEY` or `HUNTER_API_KEY`: Enables automatic verified founder work email lookups.
 - Provider calls against service-owned credentials are capped across all accounts. See the `*_SHARED_DAILY_CAP` settings in `.env.example`.
 

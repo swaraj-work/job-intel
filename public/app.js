@@ -1,44 +1,9 @@
-// JobIntel Lead & Outreach Engine: Front-end client. Plain JS, talks to Express API.
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
-
-let accountDeletionPending = false;
-async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, { headers: { 'content-type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  if (res.status === 401) {
-    if (!accountDeletionPending || path === '/account') location.href = '/login';
-    throw new Error('Signed out');
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-let toastTimer;
-function toast(msg, action) {
-  const t = $('#toast');
-  if (!t) return;
-  t.innerHTML = esc(msg) + (action ? ` <button>${esc(action.label)}</button>` : '');
-  if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('show'); };
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2600);
-}
+// JobIntel front end: plain JS modules talking to the Express API.
+import { $, $$, esc, safeUrl, api, toast, ago, fmtDate, setRedirectOnSignOut } from './lib.js';
+import { initProfile, loadProfilePage } from './profile.js';
 
 const scoreClass = (s, th = state.threshold) => (s >= th ? 'high' : s >= th - 20 ? 'mid' : 'low');
 const initials = (n) => String(n).split(/\s+/).map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-const ago = (iso) => {
-  if (!iso) return '';
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
 const avatar = (l) => `<div class="avatar">${l.logo ? `<img src="${esc(safeUrl(l.logo))}" alt="" loading="lazy" onerror="this.remove()">` : ''}${l.logo ? '' : esc(initials(l.name))}</div>`;
 
 const state = { view: 'jobs', threshold: 60, stats: null, leadsOffset: 0, config: null, pendingLeads: 0 };
@@ -1004,20 +969,9 @@ const WEIGHT_HELP = {
 };
 
 async function loadConfig() {
-  const [r, cand] = await Promise.all([api('/config'), api('/candidate').catch(() => null)]);
+  const [r] = await Promise.all([api('/config'), loadProfilePage()]);
   state.config = r.config;
   renderConfigForm(r.config, r.learned);
-
-  if (cand) {
-    if ($('#candName')) $('#candName').value = cand.name || '';
-    if ($('#candRoles')) $('#candRoles').value = (cand.targetRoles || []).join(', ');
-    if ($('#candSkills')) $('#candSkills').value = (cand.skills || []).join(', ');
-    if ($('#candPortfolio')) $('#candPortfolio').value = cand.portfolioUrl || '';
-    if ($('#candGithub')) $('#candGithub').value = cand.githubUrl || '';
-    if ($('#candLinkedin')) $('#candLinkedin').value = cand.linkedinUrl || '';
-    if ($('#candExp')) $('#candExp').value = cand.experience || '';
-    if ($('#candPitch')) $('#candPitch').value = cand.oneLinerPitch || '';
-  }
 }
 
 function renderConfigForm(c, learned = {}) {
@@ -1077,29 +1031,6 @@ $('#cfgSave').onclick = async () => {
 $('#cfgReset').onclick = async () => { if (!confirm('Reset all config to defaults?')) return; await api('/config/reset', { method: 'POST' }); toast('Defaults restored'); loadConfig(); };
 $('#cfgRawApply').onclick = () => { try { state.config = JSON.parse($('#cfgRaw').value); renderConfigForm(state.config); toast('Applied to form. Preview or save.'); } catch (e) { toast(`Invalid JSON: ${e.message}`); } };
 
-const saveCandBtn = $('#saveCandidateBtn');
-if (saveCandBtn) {
-  saveCandBtn.onclick = async () => {
-    const body = {
-      name: $('#candName').value.trim(),
-      targetRoles: $('#candRoles').value.split(',').map((s) => s.trim()).filter(Boolean),
-      skills: $('#candSkills').value.split(',').map((s) => s.trim()).filter(Boolean),
-      portfolioUrl: $('#candPortfolio').value.trim(),
-      githubUrl: $('#candGithub').value.trim(),
-      linkedinUrl: $('#candLinkedin').value.trim(),
-      experience: $('#candExp').value.trim(),
-      oneLinerPitch: $('#candPitch').value.trim()
-    };
-    try {
-      await api('/candidate', { method: 'PUT', body });
-      toast('Profile saved.');
-      loadStats();
-    } catch (err) {
-      toast(err.message);
-    }
-  };
-}
-
 // ---------- scan ----------
 $('#scanBtn').onclick = async () => {
   $('#scanBtn').classList.add('scanning');
@@ -1133,6 +1064,7 @@ function connectStream() {
 }
 
 route();
+initProfile();
 if (!new URLSearchParams(location.search).has('static')) {
   connectStream();
   setInterval(loadStats, 20000);
@@ -1175,7 +1107,7 @@ deleteDialog.addEventListener('cancel', event => {
 deleteForm.onsubmit = async event => {
   event.preventDefault();
   if (deleteConfirmation.value !== 'DELETE' || cancelDelete.disabled) return;
-  accountDeletionPending = true;
+  setRedirectOnSignOut(false);
   deleteButton.disabled = true;
   cancelDelete.disabled = true;
   deleteConfirmation.readOnly = true;
@@ -1189,7 +1121,7 @@ deleteForm.onsubmit = async event => {
     if (!result.gmailRevoked) params.set('gmail', 'review');
     location.replace('/login?' + params);
   } catch (error) {
-    accountDeletionPending = false;
+    setRedirectOnSignOut(true);
     deleteStatus.textContent = error.message;
     deleteButton.disabled = false;
     cancelDelete.disabled = false;

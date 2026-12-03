@@ -2,7 +2,7 @@ import { outreachDraft } from './pipeline/outreach.js';
 import { isEnterpriseName } from './pipeline/extract.js';
 import { matchOpening, fundingSignal, profileMatch } from './pipeline/opportunities.js';
 import express from 'express';
-import { q, J, nowIso, getSetting, setSetting, tx, WorkspaceDeletedError } from './db.js';
+import { q, J, nowIso, getSetting, setSetting, tx } from './db.js';
 import { getConfig, saveConfig, resetConfig, DEFAULT_CONFIG } from './config.js';
 import { computeScore, rescore, rescoreAll } from './pipeline/score.js';
 import { enrichCompany, heuristicPitch } from './pipeline/enrich.js';
@@ -15,18 +15,16 @@ import { REDDIT_BANDS, bandOf } from './pipeline/intel.js';
 import { bus, recentActivity, log } from './bus.js';
 import { sha1, fmtUsdM } from './util/text.js';
 import { publicUrl } from './util/public-network.js';
-import { rateLimit } from './util/limits.js';
+import { wrap, allow } from './util/route.js';
+import { profileRouter } from './profile/routes.js';
+import { outreachCandidate } from './profile/store.js';
 import { sessionActive } from './auth.js';
 import { targetPlan, contactsOf, saveContacts, suppressContact } from './pipeline/people.js';
 import { findEmail, providerStatus } from './pipeline/email-finders.js';
 
 export const api = express.Router();
-const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(e instanceof WorkspaceDeletedError ? 410 : 400).json({ error: e.message }));
-const actionLimit = (req, res, key, max, ms) => {
-  if (rateLimit(`action:${req.account.id}:${key}`, max, ms)) return true;
-  res.status(429).json({ error: 'Please wait before trying again' });
-  return false;
-};
+api.use('/profile', profileRouter);
+
 
 api.get('/me', (req, res) => {
   const { name, email } = req.account;
@@ -336,7 +334,7 @@ api.get('/leads/:id/outreach-draft', wrap((req, res) => {
   const contacts = contactsOf(company.id);
   const primaryId = targetPlan(company, contacts).primaryId;
   const contact = contacts.find(person => person.id === primaryId);
-  const draft = outreachDraft(company, events, getConfig().candidate || {}, contact, req.query.template);
+  const draft = outreachDraft(company, events, outreachCandidate(), contact, req.query.template);
   if (!draft) return res.status(400).json({ error: 'This template is unavailable for this company.' });
   res.json(draft);
 }));
@@ -459,18 +457,6 @@ api.patch('/leads/:id/application', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-api.get('/candidate', wrap((req, res) => {
-  res.json(getConfig().candidate || {});
-}));
-
-api.put('/candidate', wrap((req, res) => {
-  const cfg = getConfig();
-  const next = { ...cfg, candidate: { ...cfg.candidate, ...(req.body || {}) } };
-  const updated = saveConfig(next);
-  rescoreAll();
-  res.json({ ok: true, candidate: updated.candidate });
-}));
-
 // Bounded learning: feedback nudges sector weight (±25% max) and source quality counters.
 function learnFromFeedback(c, prev, next) {
   const learned = getSetting('learned', { sector: {} });
@@ -569,14 +555,14 @@ function sourceFromBody(b) {
 }
 
 api.post('/sources/test', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'source-test', 5, 60_000)) return;
+  if (!allow(req, res, 'source-test', 5, 60_000)) return;
   const s = sourceFromBody(req.body || {});
   const items = await fetchSource(s);
   res.json({ ok: true, count: items.length, sample: items.slice(0, 5).map((i) => ({ title: i.title, date: i.published_at })) });
 }));
 
 api.post('/sources', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'source-add', 5, 60_000)) return;
+  if (!allow(req, res, 'source-add', 5, 60_000)) return;
   const s = sourceFromBody(req.body || {});
   if (q.get('SELECT 1 FROM sources WHERE id = ?', s.id)) throw new Error('This source already exists');
   const count = () => q.get("SELECT COUNT(*) AS n FROM sources WHERE created_by = 'user'").n;
@@ -613,19 +599,19 @@ api.delete('/sources/:id', wrap((req, res) => {
 }));
 
 api.post('/sources/:id/run', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'run-source', 6, 60_000)) return;
+  if (!allow(req, res, 'run-source', 6, 60_000)) return;
   res.json(await runSource(req.params.id, { manual: true }));
 }));
 
 api.post('/scan', wrap((req, res) => {
-  if (!actionLimit(req, res, 'scan', 1, 60_000)) return;
+  if (!allow(req, res, 'scan', 1, 60_000)) return;
   runAllNow();
   log('scan', 'Manual scan of all enabled sources triggered');
   res.json({ ok: true });
 }));
 
 api.post('/agent/run', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'agent', 1, 15 * 60_000)) return;
+  if (!allow(req, res, 'agent', 1, 15 * 60_000)) return;
   const ids = await agentCycle({ force: true });
   res.json({ ok: true, added: ids || [] });
 }));

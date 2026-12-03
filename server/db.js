@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // On Railway, an attached volume is exposed as RAILWAY_VOLUME_MOUNT_PATH; keep the DB there so it survives deploys.
-const DB_PATH = process.env.DB_PATH
+export const DB_PATH = process.env.DB_PATH
   || (process.env.RAILWAY_VOLUME_MOUNT_PATH && path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'jobintel.db'))
   || path.resolve('data/jobintel.db');
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

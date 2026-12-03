@@ -196,47 +196,7 @@
       </div>
     </div>
 
-    <!-- Candidate Profile Section -->
-    <div class="panel candidate-card" style="margin-bottom:20px;">
-      <div class="panel-head"><h3>Outreach profile</h3></div>
-      <form id="candidateForm" class="candidate-grid">
-        <div class="field">
-          <label for="candName">Your Name</label>
-          <input class="input" id="candName" placeholder="e.g. Alex Kumar">
-        </div>
-        <div class="field full">
-          <label for="candRoles">Target Roles (comma-separated)</label>
-          <input class="input" id="candRoles" placeholder="AI Engineer, Backend Engineer, SDE I, Software Engineering Intern">
-        </div>
-        <div class="field full">
-          <label for="candSkills">Core Tech Skills (comma-separated)</label>
-          <input class="input" id="candSkills" placeholder="TypeScript, React, Node.js, Python, PostgreSQL, Next.js">
-        </div>
-        <div class="field">
-          <label for="candPortfolio">Portfolio / Demo URL</label>
-          <input class="input" id="candPortfolio" placeholder="https://yourportfolio.dev">
-        </div>
-        <div class="field">
-          <label for="candGithub">GitHub URL</label>
-          <input class="input" id="candGithub" placeholder="https://github.com/yourusername">
-        </div>
-        <div class="field">
-          <label for="candLinkedin">LinkedIn URL</label>
-          <input class="input" id="candLinkedin" placeholder="https://linkedin.com/in/yourusername">
-        </div>
-        <div class="field">
-          <label for="candExp">Experience</label>
-          <input class="input" id="candExp" placeholder="0-2 years / Fresher">
-        </div>
-        <div class="field full">
-          <label for="candPitch">Short introduction</label>
-          <input class="input" id="candPitch" placeholder="Full-stack engineer who builds fast, scalable web apps and AI tools.">
-        </div>
-        <div class="row-end full">
-          <button type="button" class="btn primary" id="saveCandidateBtn">Update Profile</button>
-        </div>
-      </form>
-    </div>
+    <div id="profilePage" class="profile-page"></div>
 
     <details class="settings-options"><summary>Scoring and discovery settings</summary>
     <div class="hero-actions"><button class="btn ghost" id="cfgReset">Reset to defaults</button>
@@ -269,6 +229,7 @@
 </dialog>
 
 <div class="drawer-wrap" id="drawerWrap"><aside class="drawer" id="drawer"></aside></div>
+<div class="ob" id="onboarding" hidden></div>
 <div class="toast" id="toast"></div>
 <script src="/app.js" type="module"></script>
 </body>

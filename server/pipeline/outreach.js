@@ -1,4 +1,9 @@
 import { fmtUsdM } from '../util/text.js';
+import { bestProject } from '../profile/model.js';
+
+const techStackOf = (company) => {
+  try { return JSON.parse(company.tech_stack || '[]'); } catch { return []; }
+};
 
 export function outreachDraft(company, events, candidate, contact, template = 'suggested') {
   const funding = events.find(event => event.type === 'funding');
@@ -14,6 +19,8 @@ export function outreachDraft(company, events, candidate, contact, template = 's
     candidate.githubUrl && `GitHub: ${candidate.githubUrl}`].filter(Boolean).join(' | ');
   const skills = candidate.skills?.slice(0, 3).join(', ');
   const pitch = candidate.oneLinerPitch?.trim() || (skills ? `I work with ${skills}.` : '');
+  const project = bestProject(candidate.projects, techStackOf(company));
+  const projectLine = project ? `Recently I built ${project.name}${project.oneLiner ? `: ${project.oneLiner.replace(/\.$/, '')}` : ''}${project.url || project.repo ? ` (${project.url || project.repo})` : ''}.` : '';
   let subject, opening, ask;
 
   switch (template) {
@@ -47,7 +54,7 @@ export function outreachDraft(company, events, candidate, contact, template = 's
 
   return {
     subject: subject.replace(/[\x00-\x1f\x7f]+/g, ' '),
-    body: [`Hi ${name},`, opening, template === 'follow-up' ? '' : pitch, links, ask,
+    body: [`Hi ${name},`, opening, template === 'follow-up' ? '' : pitch, template === 'follow-up' ? '' : projectLine, links, ask,
       candidate.name ? `Best,\n${candidate.name}` : 'Thanks!'].filter(Boolean).join('\n\n'),
   };
 }

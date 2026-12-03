@@ -1,9 +1,10 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import { OAuth2Client } from 'google-auth-library';
 import { db, getSetting, setSetting, q, workspaceId, workspaceExists, WorkspaceDeletedError } from './db.js';
 import { sessionActive } from './auth.js';
 import { rateLimit } from './util/limits.js';
+import { createSealer } from './util/secrets.js';
 
 const SCOPES = ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/gmail.compose'];
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -113,21 +114,11 @@ export function createGmail({ origin, clientId, clientSecret, encryptionKey, cli
     )
   `);
 
-  function seal(refreshToken) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(Buffer.from(workspaceId()));
-    const data = Buffer.concat([cipher.update(refreshToken, 'utf8'), cipher.final()]);
-    return [iv, cipher.getAuthTag(), data].map(value => value.toString('base64url')).join('.');
-  }
-
+  const sealer = enabled ? createSealer(key) : null;
+  const seal = (refreshToken) => sealer.seal(refreshToken, workspaceId());
   function unseal(value) {
     try {
-      const [iv, tag, data] = value.split('.').map(part => Buffer.from(part, 'base64url'));
-      const cipher = createDecipheriv('aes-256-gcm', key, iv);
-      cipher.setAAD(Buffer.from(workspaceId()));
-      cipher.setAuthTag(tag);
-      return Buffer.concat([cipher.update(data), cipher.final()]).toString('utf8');
+      return sealer.unseal(value, workspaceId());
     } catch {
       throw new GmailError(409, 'Reconnect Gmail to restore access.');
     }
