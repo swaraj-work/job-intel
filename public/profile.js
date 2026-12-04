@@ -498,7 +498,7 @@ export async function loadProfilePage() {
   const { percent, missing } = view.completeness;
   const p = view.profile;
   root.innerHTML = `
-    <div class="panel"><div class="panel-head"><h3>Your profile</h3><span class="muted small">${percent}% complete</span></div>
+    <div class="panel"><div class="panel-head"><h3>${percent}% complete</h3><span class="muted small">The more you add, the better the matches and emails</span></div>
       <div class="ob-progress"><i style="width:${percent}%"></i></div>
       ${missing.length ? `<p class="small muted">Missing: ${esc(missing.join(', '))}</p>` : ''}
       <div class="pf-sections">${STEPS.filter((s) => s.section).map((s, i) => `<div class="pf-section">

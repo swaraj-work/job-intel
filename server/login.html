@@ -3,44 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/theme.css">
-<script src="/theme.js"></script>
 <title>Sign in · JobIntel</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3l11 6.3v12.4L16 28 5 21.7V9.3z' fill='none' stroke='%232f5fe3' stroke-width='3.5' stroke-linejoin='round'/></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3l11 6.3v12.4L16 28 5 21.7V9.3z' fill='none' stroke='%23111' stroke-width='3.5' stroke-linejoin='round'/></svg>">
+<link rel="preload" href="/fonts/libertinus-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/theme.css">
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;}
-.login-tools{position:absolute;top:16px;right:16px}
-.wrap{width:100%;max-width:420px}
-.brand{display:flex;align-items:center;gap:10px;justify-content:center;margin-bottom:26px;font-size:28px;font-weight:700;letter-spacing:-.02em;color:var(--blue)}
-.brand svg{width:34px;height:34px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:34px 32px 28px;box-shadow:0 24px 60px #1d3a8a1a}
-h1{margin:0 0 22px;font-size:28px;line-height:1.2;letter-spacing:-.025em;font-weight:700}
-a.go{margin-top:16px;min-height:48px;border-radius:8px;color:var(--on-button);font:inherit;font-weight:600;text-decoration:none;background:var(--button);display:flex;align-items:center;justify-content:center}
-a.go:hover{filter:brightness(1.1)}
-a.go:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
-.err{color:var(--red);font-size:13px}
+body{min-height:100vh;display:flex;flex-direction:column;background:var(--sky),var(--bg)}
+.top{padding:22px clamp(20px,8vw,160px)}
+.brand{display:inline-flex;align-items:center;gap:9px;font:22px var(--serif);color:var(--ink);text-decoration:none}
+.brand svg{width:24px;height:24px}
+main{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(40px,10vh,110px) 20px 60px}
+h1{margin:0;max-width:760px;font-size:clamp(40px,6vw,64px);line-height:1.04}
+.lede{margin:20px 0 34px;max-width:470px;font-size:17px;color:var(--muted)}
+.go{display:inline-flex;align-items:center;gap:12px;min-height:54px;padding:0 26px 0 8px;border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:550;font-size:16px;text-decoration:none;box-shadow:0 8px 24px #0000002e;transition:transform .15s ease,box-shadow .15s ease}
+.go:hover{transform:translateY(-1px);box-shadow:0 12px 30px #00000038}
+.go .g{width:38px;height:38px;border-radius:50%;background:#fff;display:grid;place-items:center}
+.ticks{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:28px 0 0;padding:0;list-style:none}
+.ticks li{display:inline-flex;align-items:center;gap:7px;padding:6px 13px 6px 7px;border:1px solid var(--line);border-radius:999px;background:#ffffffb3;font-size:13.5px;font-weight:500}
+.ticks li::before{content:"";width:18px;height:18px;border-radius:50%;background:var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.2l2.6 2.6L12 5.4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
+.note{max-width:460px;margin:22px auto 0;padding:12px 16px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:14px}
+.note.err{color:var(--red);border-color:#f3c7c1;background:var(--red-bg)}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:100%;max-width:880px;margin-top:clamp(60px,12vh,120px);text-align:left}
+.how div{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;box-shadow:var(--shadow)}
+.how b{display:block;font:22px/1.2 var(--serif);margin:6px 0 6px}
+.how span{font-size:12px;color:var(--muted2);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.how p{margin:0;color:var(--muted);font-size:14px}
+@media(max-width:720px){.how{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<div class="login-tools"><select class="appearance" id="appearance" aria-label="Appearance"><option value="system">System theme</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></div>
-<div class="wrap">
-  <div class="brand">
-    <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"><path d="M17 3l12.5 7.2v13.6L17 31 4.5 23.8V10.2z"/><path d="M22 14.5a5.5 5.5 0 1 0 0 5H17"/></svg>
+<header class="top">
+  <a class="brand" href="/login">
+    <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 3l12.5 7.2v13.6L17 31 4.5 23.8V10.2z"/><path d="M22 14.5a5.5 5.5 0 1 0 0 5H17"/></svg>
     JobIntel
-  </div>
-  <main class="card">
-    <h1>Sign in to JobIntel</h1>
-    <p>Find engineering jobs and track applications in your own workspace.</p>
-    <p id="accountResult" role="status" hidden></p>
-    <p id="gmailReview" hidden>To remove the Gmail grant, review <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener">your Google Account connections</a>.</p>
-    <p class="err" id="err" role="alert" hidden></p>
-    <a class="go" href="/auth/google">Continue with Google</a>
-  </main>
-</div>
+  </a>
+</header>
+<main>
+  <h1>Skip the job board. Write to the founder.</h1>
+  <p class="lede">Startups hiring for your role right now, and a short, personal email to the person who decides.</p>
+  <a class="go" href="/auth/google">
+    <span class="g"><svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg></span>
+    Continue with Google
+  </a>
+  <ul class="ticks"><li>Your own private workspace</li><li>Bring your own AI key</li><li>Drafts land in your Gmail</li></ul>
+  <p class="note" id="accountResult" role="status" hidden></p>
+  <p class="note" id="gmailReview" hidden>To remove the Gmail grant, review <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener">your Google Account connections</a>.</p>
+  <p class="note err" id="err" role="alert" hidden></p>
+  <section class="how" aria-label="How it works">
+    <div><span>Step 1</span><b>Tell it about you</b><p>Upload a resume or LinkedIn PDF. The AI fills in your profile and you check it.</p></div>
+    <div><span>Step 2</span><b>Get fresh matches</b><p>Openings and funding news from startups, scored against your skills every few minutes.</p></div>
+    <div><span>Step 3</span><b>Email the founder</b><p>A short draft that mentions your most relevant project, saved straight to Gmail.</p></div>
+  </section>
+</main>
 <script>
 const errors = {
   unavailable: 'Google sign-in is not configured on this deployment.',

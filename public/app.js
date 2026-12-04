@@ -9,7 +9,17 @@ const avatar = (l) => `<div class="avatar">${l.logo ? `<img src="${esc(safeUrl(l
 const state = { view: 'jobs', threshold: 60, stats: null, leadsOffset: 0, config: null, pendingLeads: 0 };
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'brief', 'leads', 'gmail', 'reddit', 'live', 'sources', 'config'];
+// Three main sections in the top bar; each lists its pages in the row of tabs under it.
+// Sources and Scan activity live in the account menu.
+const SECTIONS = {
+  matches: [['jobs', 'Job posts'], ['brief', 'Startup shortlist'], ['reddit', 'Reddit posts']],
+  outreach: [['leads', 'Applications'], ['gmail', 'Gmail inbox']],
+  profile: [['config', 'Profile']],
+  settings: [['sources', 'Sources'], ['live', 'Scan activity']],
+};
+const VIEWS = Object.values(SECTIONS).flat().map(([view]) => view);
+const sectionOf = (view) => Object.keys(SECTIONS).find((s) => SECTIONS[s].some(([v]) => v === view));
+
 function route() {
   const [v, id] = location.hash.slice(1).split('/');
   const view = VIEWS.includes(v) ? v : 'jobs';
@@ -18,13 +28,17 @@ function route() {
     const el = $(`#view-${x}`);
     if (el) el.hidden = x !== view;
   }
-  const section = { reddit: 'jobs', live: 'sources' }[view] || view;
+  const section = sectionOf(view);
   for (const a of $$('#tabs a')) {
-    const active = a.dataset.view === section;
+    const active = a.dataset.section === section;
     a.classList.toggle('active', active);
-    if (active) a.setAttribute('aria-current', view === section ? 'page' : 'location');
+    if (active) a.setAttribute('aria-current', 'location');
     else a.removeAttribute('aria-current');
   }
+  const pages = SECTIONS[section];
+  $('#subnav').hidden = pages.length < 2;
+  $('#subnav').innerHTML = pages.map(([v, label]) => `<a href="#${v}"${v === view ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
+  $('#menu').open = false;
   const viewLoaders = {
     jobs: loadJobs,
     brief: loadBrief,
@@ -271,16 +285,21 @@ async function loadStats() {
     state.stats = s;
     state.threshold = s.threshold;
     const busy = s.running.length || s.queue > 0;
-    $('#engine').className = `engine ${busy ? 'busy' : ''}`;
-    $('#engineText').textContent = busy ? 'Scanning' : 'Idle';
+    setEngine(busy ? 'busy' : '', busy ? 'Scanning for jobs' : 'Scanner idle');
     $('#scanBtn').classList.toggle('scanning', s.running.length > 0);
 
     if (state.view === 'brief') renderKpis(s);
     if (state.view === 'live') renderFunnel(s);
   } catch {
-    $('#engine').className = 'engine off';
-    $('#engineText').textContent = 'Server offline';
+    setEngine('off', 'Server offline');
   }
+}
+
+// The scanner state shows in the account menu and as a dot on the account button.
+function setEngine(mode, text) {
+  $('#engine').className = `engine ${mode}`;
+  $('#engineDot').className = `engine-dot ${mode}`;
+  $('#engineText').textContent = text;
 }
 
 function renderKpis(s) {
@@ -730,7 +749,7 @@ function closeDrawer() {
   if (state.view === 'leads') loadLeads(true);
 }
 $('#drawerWrap').addEventListener('click', (e) => { if (e.target.id === 'drawerWrap') closeDrawer(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); $('#menu').open = false; } });
 
 // ---------- reddit hiring posts ----------
 const rd = { mode: 'inbox', items: [], status: 'open', band: '', q: '', sel: null, meta: null };
@@ -1034,10 +1053,18 @@ $('#cfgRawApply').onclick = () => { try { state.config = JSON.parse($('#cfgRaw')
 // ---------- scan ----------
 $('#scanBtn').onclick = async () => {
   $('#scanBtn').classList.add('scanning');
-  await api('/scan', { method: 'POST' });
-  toast('Scan requested.');
+  $('#menu').open = false;
+  try {
+    await api('/scan', { method: 'POST' });
+    toast('Scan started. New jobs appear as they are found.');
+  } catch (error) {
+    toast(error.message);
+  }
   setTimeout(loadStats, 1500);
 };
+
+// Close the account menu on an outside click (Escape is handled with the drawer).
+document.addEventListener('click', (e) => { if (!e.target.closest('#menu')) $('#menu').open = false; });
 
 // ---------- live stream ----------
 function connectStream() {
@@ -1059,7 +1086,7 @@ function connectStream() {
   const refreshStats = () => { clearTimeout(statsTimer); statsTimer = setTimeout(loadStats, 800); };
   es.addEventListener('stats', refreshStats);
   es.addEventListener('source', () => { refreshStats(); if (state.view === 'sources') { clearTimeout(window.__srcT); window.__srcT = setTimeout(loadSources, 1200); } });
-  es.onerror = () => { $('#engine').className = 'engine off'; $('#engineText').textContent = 'Reconnecting…'; };
+  es.onerror = () => setEngine('off', 'Reconnecting…');
   es.onopen = () => loadStats();
 }
 
@@ -1072,7 +1099,8 @@ if (!new URLSearchParams(location.search).has('static')) {
 
 api('/me').then(account => {
   $('#accountEmail').textContent = 'Signed in as ' + account.email;
-  $('#logoutBtn').title = account.email;
+  $('#menuEmail').textContent = account.email;
+  $('#meInitial').textContent = (account.name || account.email || '?').trim()[0].toUpperCase();
 }).catch(() => {});
 $('#logoutBtn').onclick = async () => {
   try {

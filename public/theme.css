@@ -1,17 +1,23 @@
+/* Shared by the sign-in page and the app: fonts, colours and base type. Fonts are served locally (OFL, see /fonts). */
+@font-face{font-family:Geist;src:url(/fonts/geist-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Libertinus Serif";src:url(/fonts/libertinus-serif-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+
 :root{
-  color-scheme:light;--button:#315dcc;--on-button:#fff;
-  --blue:#2f5fe3;--blue-hi:#4577f0;--blue-soft:#eef2fe;--blue-ink:#2a52c9;--ink:#14161c;--ink2:#2c313c;--muted:#5f6673;--muted2:#677388;
-  --line:#e3e8f2;--line2:#edf0f7;--bg:#f6f8fd;--card:#fff;--chip:#f3f5fb;--hover:#c3d1f6;
-  --green:#118154;--green-bg:#e8f7f0;--amber:#996300;--amber-bg:#fff5df;--red:#b83a3a;--red-bg:#fdecec;--violet:#6d4fd8;--violet-bg:#f1edff;
-  --shadow:0 3px 14px #1d355708;--shadow-lg:0 30px 80px #0003;
-}
-:root[data-theme="dark"]{
-  color-scheme:dark;--button:#99b6ff;--on-button:#0d162a;
-  --blue:#6b92ff;--blue-hi:#5b82f5;--blue-soft:#17233d;--blue-ink:#8fb2ff;--ink:#e7ecf4;--ink2:#c9d1dd;--muted:#97a1b2;--muted2:#98a4b7;
-  --line:#253042;--line2:#1f2837;--bg:#0d121b;--card:#141b27;--chip:#1a2331;--hover:#33476d;
-  --green:#4cd39a;--green-bg:#123327;--amber:#f0b44c;--amber-bg:#33280f;--red:#ff8a8a;--red-bg:#3a1a1d;--violet:#b3a1ff;--violet-bg:#251e45;
-  --shadow:0 3px 14px #0006;--shadow-lg:0 30px 80px #000a;
+  color-scheme:light;
+  --sans:Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --serif:"Libertinus Serif",ui-serif,Georgia,serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+
+  --ink:#111111;--ink2:#2e2e2e;--muted:#6b6b6b;--muted2:#8a8a8a;
+  --bg:#ffffff;--card:#ffffff;--chip:#f4f4f2;--line:#e8e8e5;--line2:#f0f0ee;--hover:#cfcfca;
+  --accent:#111111;--on-accent:#ffffff;--link:#2456c7;
+  --green:#15803d;--green-bg:#ecf8f0;--amber:#9a5b00;--amber-bg:#fdf5e4;--red:#b42318;--red-bg:#fdf0ee;--violet:#6d4fd8;--violet-bg:#f3f0ff;
+  --sky:linear-gradient(180deg,#d7e6f1 0,#e8f0f6 180px,#f6f9fb 380px,#fff 560px) 0 0/100% 560px no-repeat;
+  --shadow:0 1px 2px #0000000a,0 4px 16px #0000000a;--shadow-lg:0 24px 70px #00000026;
+  --radius:16px;
 }
 
-.appearance{font:inherit;font-size:13px;color:var(--ink2);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px;cursor:pointer}
-:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+h1{font-family:var(--serif);font-weight:400;letter-spacing:-.015em}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}

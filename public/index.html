@@ -3,39 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/theme.css">
-<script src="/theme.js"></script>
 <title>JobIntel · Startup job search</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3l11 6.3v12.4L16 28 5 21.7V9.3z' fill='none' stroke='%232563eb' stroke-width='3.5' stroke-linejoin='round'/></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M16 3l11 6.3v12.4L16 28 5 21.7V9.3z' fill='none' stroke='%23111' stroke-width='3.5' stroke-linejoin='round'/></svg>">
+<link rel="preload" href="/fonts/libertinus-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
-    <svg class="mark" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"><path d="M17 3l12.5 7.2v13.6L17 31 4.5 23.8V10.2z"/><path d="M22 14.5a5.5 5.5 0 1 0 0 5H17"/></svg>
+  <a class="brand" href="#jobs">
+    <svg class="mark" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 3l12.5 7.2v13.6L17 31 4.5 23.8V10.2z"/><path d="M22 14.5a5.5 5.5 0 1 0 0 5H17"/></svg>
     <span>JobIntel</span>
-  </div>
-  <nav class="tabs" id="tabs">
-    <a href="#jobs" data-view="jobs">Latest jobs</a>
-    <a href="#brief" data-view="brief">Shortlist</a>
-    <a href="#leads" data-view="leads">Applications</a>
-    <a href="#gmail" data-view="gmail">Gmail</a>
-    <a href="#sources" data-view="sources">Sources</a>
-    <a href="#config" data-view="config">Profile</a>
+  </a>
+  <nav class="tabs" id="tabs" aria-label="Main">
+    <a href="#jobs" data-section="matches">Matches</a>
+    <a href="#leads" data-section="outreach">Outreach</a>
+    <a href="#config" data-section="profile">Profile</a>
   </nav>
-  <div class="top-actions">
-    <select class="appearance" id="appearance" aria-label="Appearance"><option value="system">System theme</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select>
-    <button class="btn" id="logoutBtn" title="Signed-in account">Sign out</button>
-    <button class="btn primary scan" id="scanBtn"><span class="spinner"></span><span>Scan now</span></button>
-  </div>
+  <details class="menu" id="menu">
+    <summary class="me" aria-label="Account and settings"><span id="meInitial" aria-hidden="true"></span><i class="engine-dot" id="engineDot"></i></summary>
+    <div class="menu-panel">
+      <div class="menu-head"><b class="trunc" id="menuEmail">Signed in</b><div class="engine" id="engine"><span class="dot"></span><span id="engineText">Connecting…</span></div></div>
+      <button class="menu-item scan" id="scanBtn" type="button"><span class="spinner"></span><span>Scan for new jobs now</span></button>
+      <a class="menu-item" href="#sources">Sources</a>
+      <a class="menu-item" href="#live">Scan activity</a>
+      <hr>
+      <button class="menu-item" id="logoutBtn" type="button">Sign out</button>
+    </div>
+  </details>
 </header>
 
 <main class="main">
+  <nav class="subnav" id="subnav" aria-label="Section"></nav>
   <section class="view" id="view-jobs">
-    <div class="hero"><h1>Job inbox</h1><a class="link small" href="#reddit">Reddit hiring posts →</a></div>
+    <div class="hero"><div><h1>Who’s hiring right now</h1><p>Fresh openings from startups, sorted by how well they match your profile.</p></div></div>
     <div class="job-controls">
       <label>Search <input class="input" type="search" id="jobQuery" maxlength="120" placeholder="Role, company or skill"></label>
       <label>View <select class="input" id="jobView"><option value="personal">For You</option><option value="all">All posts</option><option value="saved">Saved</option><option value="applied">Applied</option><option value="dismissed">Dismissed</option></select></label>
@@ -53,6 +55,7 @@
     <div class="hero">
       <div>
         <h1>Startup shortlist</h1>
+        <p>Startups with fresh funding or hiring news, and the founder to write to at each.</p>
       </div>
       <div class="hero-actions">
         <button class="btn ghost" id="undoAck" hidden>Undo</button>
@@ -69,6 +72,7 @@
     <div class="hero">
       <div>
         <h1>Applications</h1>
+        <p>Every startup you are tracking, from the first email to the offer.</p>
       </div>
       <div class="hero-actions"><a class="btn" id="csvBtn" href="/api/leads.csv">Export CSV</a></div>
     </div>
@@ -97,7 +101,7 @@
 
   <section class="view" id="view-gmail" hidden>
     <div class="hero">
-      <h1>Gmail inbox</h1>
+      <div><h1>Gmail inbox</h1><p>Replies from founders, and the drafts JobIntel saved for you.</p></div>
       <div class="hero-actions">
         <button class="btn" id="gmailConnect" hidden>Connect Gmail</button>
         <button class="btn" id="gmailDisconnect" hidden>Disconnect</button>
@@ -116,9 +120,10 @@
 
   <!-- REDDIT HIRING -->
   <section class="view" id="view-reddit" hidden>
-    <div class="page-head">
+    <div class="hero">
       <div>
-        <h1>Reddit Hiring Posts</h1>
+        <h1>Reddit hiring posts</h1>
+        <p>Hiring threads from developer subreddits, ranked by how actionable they are.</p>
       </div>
       <div class="seg" id="rdMode" role="tablist" aria-label="View"><button data-mode="inbox">Active Posts</button><button data-mode="insights">Weekly Insights</button></div>
     </div>
@@ -142,6 +147,7 @@
     <div class="hero">
       <div>
         <h1>Scan activity</h1>
+        <p>What the scanner read, kept and dropped, as it happens.</p>
       </div>
       <div class="hero-actions"><button class="btn" id="agentBtn">Discover sources</button></div>
     </div>
@@ -160,8 +166,8 @@
     <div class="hero">
       <div>
         <h1>Sources</h1>
+        <p>Where JobIntel looks for openings. Add your own feeds or careers pages.</p>
       </div>
-      <div class="hero-actions"><div class="engine" id="engine"><span class="dot"></span><span id="engineText">Connecting…</span></div><a class="btn" href="#live">Scan activity</a></div>
     </div>
     <div class="panel add-source">
       <div class="panel-head"><h3>Add a custom source</h3></div>
@@ -189,7 +195,8 @@
   <section class="view" id="view-config" hidden>
     <div class="hero">
       <div>
-        <h1>Profile</h1>
+        <h1>Your profile</h1>
+        <p>Everything the AI knows about you. It is used to match jobs and write every email.</p>
       </div>
       <div class="hero-actions">
         <div class="small muted" id="accountEmail"></div>
