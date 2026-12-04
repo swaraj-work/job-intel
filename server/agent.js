@@ -6,7 +6,7 @@ import { runSource } from './scheduler.js';
 import { log } from './bus.js';
 
 // The agent keeps discovery fresh: rotating/novel queries, pruning dead ones,
-// tuning cadence by yield, and "find more like this" on demand.
+// and tuning cadence by yield.
 
 const SEGMENTS = [
   'AI startup', 'SaaS startup', 'DevTools startup', 'fintech startup', 'deeptech startup',
@@ -18,14 +18,14 @@ const INTENTS = [
   'hiring junior backend developer', 'fresher developer opening'
 ];
 
-function addAgentQuery(query, name, why) {
+function addAgentQuery(query, why) {
   const cfg = getConfig();
   const id = `agent-${sha1(query).slice(0, 10)}`;
   if (q.get('SELECT 1 FROM sources WHERE id = ?', id)) return null;
   if (q.get("SELECT COUNT(*) AS n FROM sources WHERE created_by = 'agent' AND enabled = 1").n >= 30) return null;
   const expires = new Date(Date.now() + cfg.agent.queryTtlDays * 86400000).toISOString();
   q.run(`INSERT INTO sources(id, name, kind, category, params, cadence_min, min_cadence, max_cadence, created_by, expires_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`, id, name || `Agent: ${query.replace(/ when:\d+d$/, '')}`, 'gnews', 'leads', JSON.stringify({ query, why }), 240, 120, 1440, 'agent', expires);
+    VALUES(?,?,?,?,?,?,?,?,?,?)`, id, `Agent: ${query.replace(/ when:\d+d$/, '')}`, 'gnews', 'leads', JSON.stringify({ query, why }), 240, 120, 1440, 'agent', expires);
   log('agent', `New query "${query}"${why ? ` (${why})` : ''}`);
   return id;
 }
@@ -91,20 +91,7 @@ export async function agentCycle({ force = false } = {}) {
     try { plans = await llmQueries(cfg.agent.queriesPerCycle); } catch (e) { log('agent', `LLM planning failed, using rotation: ${e.message}`); }
   }
   if (!plans.length) plans = templateQueries(cfg.agent.queriesPerCycle);
-  const ids = plans.map((p) => addAgentQuery(p.query, null, p.why)).filter(Boolean);
-  for (const id of ids) runSource(id).catch(() => {});
-  return ids;
-}
-
-export function lookalike(companyId) {
-  const c = q.get('SELECT * FROM companies WHERE id = ?', companyId);
-  if (!c) return null;
-  const seg = { SaaS: 'SaaS startup', AI: 'AI startup', D2C: 'D2C brand', Exporter: 'exporter', Edtech: 'edtech startup', Travel: 'travel startup', 'IT Services': 'IT services company', Agency: 'agency', Manufacturing: 'manufacturer', Gaming: 'gaming studio', Marketplace: 'marketplace' }[c.sector] || 'startup';
-  const queries = [
-    `Indian ${seg} ("engineering intern" OR "SDE 1" OR "junior engineer") hiring when:3d`,
-    `Indian ${seg} raises seed funding when:7d`,
-  ];
-  const ids = queries.map((qq) => addAgentQuery(qq, `Lookalike of ${c.name}: ${qq.replace(/ when:\d+d$/, '')}`, `like ${c.name}`)).filter(Boolean);
+  const ids = plans.map((p) => addAgentQuery(p.query, p.why)).filter(Boolean);
   for (const id of ids) runSource(id).catch(() => {});
   return ids;
 }

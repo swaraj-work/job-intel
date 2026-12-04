@@ -46,9 +46,9 @@ export function createApp({ origin, clientId, clientSecret, googleClient, gmail 
     db.prepare('SELECT 1').get();
     res.json({ ok: true });
   });
-  for (const asset of ['theme.js', 'theme.css']) {
-    app.get('/' + asset, (req, res) => res.sendFile(path.join(publicDir, asset)));
-  }
+  // The sign-in page needs the shared styles and fonts before the session check below.
+  app.get('/theme.css', (req, res) => res.sendFile(path.join(publicDir, 'theme.css')));
+  app.use('/fonts', express.static(path.join(publicDir, 'fonts'), { maxAge: '30d', fallthrough: false }));
   app.get('/login', (req, res) => {
     res.set('Cache-Control', 'no-store');
     res.sendFile(path.join(here, 'login.html'));

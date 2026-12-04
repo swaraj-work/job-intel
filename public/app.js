@@ -1,50 +1,25 @@
-// JobIntel Lead & Outreach Engine: Front-end client. Plain JS, talks to Express API.
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
-
-let accountDeletionPending = false;
-async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, { headers: { 'content-type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  if (res.status === 401) {
-    if (!accountDeletionPending || path === '/account') location.href = '/login';
-    throw new Error('Signed out');
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
-}
-
-let toastTimer;
-function toast(msg, action) {
-  const t = $('#toast');
-  if (!t) return;
-  t.innerHTML = esc(msg) + (action ? ` <button>${esc(action.label)}</button>` : '');
-  if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('show'); };
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 6000 : 2600);
-}
+// JobIntel front end: plain JS modules talking to the Express API.
+import { $, $$, esc, safeUrl, api, toast, ago, fmtDate, setRedirectOnSignOut } from './lib.js';
+import { initProfile, loadProfilePage } from './profile.js';
 
 const scoreClass = (s, th = state.threshold) => (s >= th ? 'high' : s >= th - 20 ? 'mid' : 'low');
 const initials = (n) => String(n).split(/\s+/).map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-const ago = (iso) => {
-  if (!iso) return '';
-  const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
 const avatar = (l) => `<div class="avatar">${l.logo ? `<img src="${esc(safeUrl(l.logo))}" alt="" loading="lazy" onerror="this.remove()">` : ''}${l.logo ? '' : esc(initials(l.name))}</div>`;
 
 const state = { view: 'jobs', threshold: 60, stats: null, leadsOffset: 0, config: null, pendingLeads: 0 };
 
 // ---------- routing ----------
-const VIEWS = ['jobs', 'brief', 'leads', 'gmail', 'reddit', 'live', 'sources', 'config'];
+// Three main sections in the top bar; each lists its pages in the row of tabs under it.
+// Sources and Scan activity live in the account menu.
+const SECTIONS = {
+  matches: [['jobs', 'Job posts'], ['brief', 'Startup shortlist'], ['reddit', 'Reddit posts']],
+  outreach: [['leads', 'Applications'], ['gmail', 'Gmail inbox']],
+  profile: [['config', 'Profile']],
+  settings: [['sources', 'Sources'], ['live', 'Scan activity']],
+};
+const VIEWS = Object.values(SECTIONS).flat().map(([view]) => view);
+const sectionOf = (view) => Object.keys(SECTIONS).find((s) => SECTIONS[s].some(([v]) => v === view));
+
 function route() {
   const [v, id] = location.hash.slice(1).split('/');
   const view = VIEWS.includes(v) ? v : 'jobs';
@@ -53,13 +28,17 @@ function route() {
     const el = $(`#view-${x}`);
     if (el) el.hidden = x !== view;
   }
-  const section = { reddit: 'jobs', live: 'sources' }[view] || view;
+  const section = sectionOf(view);
   for (const a of $$('#tabs a')) {
-    const active = a.dataset.view === section;
+    const active = a.dataset.section === section;
     a.classList.toggle('active', active);
-    if (active) a.setAttribute('aria-current', view === section ? 'page' : 'location');
+    if (active) a.setAttribute('aria-current', 'location');
     else a.removeAttribute('aria-current');
   }
+  const pages = SECTIONS[section];
+  $('#subnav').hidden = pages.length < 2;
+  $('#subnav').innerHTML = pages.map(([v, label]) => `<a href="#${v}"${v === view ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
+  $('#menu').open = false;
   const viewLoaders = {
     jobs: loadJobs,
     brief: loadBrief,
@@ -306,16 +285,21 @@ async function loadStats() {
     state.stats = s;
     state.threshold = s.threshold;
     const busy = s.running.length || s.queue > 0;
-    $('#engine').className = `engine ${busy ? 'busy' : ''}`;
-    $('#engineText').textContent = busy ? 'Scanning' : 'Idle';
+    setEngine(busy ? 'busy' : '', busy ? 'Scanning for jobs' : 'Scanner idle');
     $('#scanBtn').classList.toggle('scanning', s.running.length > 0);
 
     if (state.view === 'brief') renderKpis(s);
     if (state.view === 'live') renderFunnel(s);
   } catch {
-    $('#engine').className = 'engine off';
-    $('#engineText').textContent = 'Server offline';
+    setEngine('off', 'Server offline');
   }
+}
+
+// The scanner state shows in the account menu and as a dot on the account button.
+function setEngine(mode, text) {
+  $('#engine').className = `engine ${mode}`;
+  $('#engineDot').className = `engine-dot ${mode}`;
+  $('#engineText').textContent = text;
 }
 
 function renderKpis(s) {
@@ -464,7 +448,7 @@ function renderDrawer(l) {
   const e = l.enrichment;
   const draftSubject = l.outreachSubject || `Quick note re: ${l.name} / ${l.contact?.name || 'founding team'}`;
   const draftBody = l.emailDraft || l.pitch || '';
-  const primaryEmail = l.contact?.email || l.contacts?.find((c) => c.email && !c.dnc)?.email || l.inboxes?.[0] || '';
+  const primaryEmail = l.contact?.email || l.contacts?.find((c) => c.email && !c.dnc)?.email || '';
 
   $('#drawer').innerHTML = `
   <div class="d-head">
@@ -538,8 +522,7 @@ function renderDrawer(l) {
         <div><span>Investors</span>${esc(l.funding?.investors?.join(', ') || '-')}</div>
         <div><span>Team Size</span>${esc(l.team ? `~${l.team.label} people` : 'Unknown')}</div>
         <div><span>Tech Stack</span>${esc((l.techStack || []).join(', ') || 'Not detected on homepage')}</div>
-        <div><span>ATS / Job Board</span>${esc(e?.careersAts || 'Unknown')}</div>
-        ${e?.emails?.length ? `<div><span>Contact inboxes</span>${esc(e.emails.join(', '))}</div>` : ''}
+        <div><span>ATS / Job Board</span>${esc(e?.ats || 'Unknown')}</div>
         <div><span>Description</span>${esc(l.description || '-')}</div>
       </div></div>
 
@@ -700,7 +683,7 @@ function renderDrawer(l) {
 // ---------- decision makers (Founders & CTOs) ----------
 const liSearch = (q) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(q)}`;
 const gSearch = (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-const SRC_LABEL = { sprouts: 'Sprouts', news: 'news', article: 'funding news', website: 'startup site', yc: 'Y Combinator', apollo: 'Apollo', manual: 'added manually' };
+const SRC_LABEL = { news: 'news', article: 'funding news', website: 'startup site', yc: 'Y Combinator', apollo: 'Apollo', manual: 'added manually' };
 
 function peoplePanel(l) {
   const prov = l.emailProviders;
@@ -731,7 +714,6 @@ function peoplePanel(l) {
     <div class="target"><b>Outbound Target:</b> ${esc((l.target?.roles || []).join(' → '))}<div class="muted small">${esc(l.target?.reason || '')}</div></div>
     ${people.length ? people.map(person).join('') : `<div class="muted small" style="margin:10px 0">No named founders yet. Click "Research site" or add a founder below.</div>`}
     <div class="role-links"><span class="muted small">Quick LinkedIn search:</span> ${roleLinks}</div>
-    ${l.inboxes?.length ? `<div class="small" style="margin-top:8px"><span class="muted">Company inboxes:</span> ${l.inboxes.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join(', ')}</div>` : ''}
     <details class="add-person"><summary class="small link">Add founder manually</summary>
       <form id="addPerson" class="add-grid" style="margin-top:8px"><input class="input" name="name" placeholder="Full name (e.g. Rahul Sharma)" required><input class="input" name="role" placeholder="Role (e.g. Co-founder & CTO)"><input class="input" name="email" type="email" placeholder="Direct work email"><button class="btn small primary">Add</button></form>
     </details>
@@ -767,10 +749,10 @@ function closeDrawer() {
   if (state.view === 'leads') loadLeads(true);
 }
 $('#drawerWrap').addEventListener('click', (e) => { if (e.target.id === 'drawerWrap') closeDrawer(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); $('#menu').open = false; } });
 
 // ---------- reddit hiring posts ----------
-const rd = { mode: 'inbox', items: [], status: 'open', band: '', segment: '', intent: '', q: '', sel: null, meta: null };
+const rd = { mode: 'inbox', items: [], status: 'open', band: '', q: '', sel: null, meta: null };
 const RD_STATUS = [['open', 'Fresh Posts'], ['lead', 'Qualified Target'], ['replied', 'Outreach Sent'], ['ignored', 'Ignored']];
 const RD_ACTIONS = [['replied', 'Mark Outreach Sent', 'R'], ['lead', 'Mark as Target', 'L'], ['ignored', 'Ignore', 'I']];
 const rdStatusOf = (i) => (i.status === 'new' ? 'open' : i.status);
@@ -812,7 +794,7 @@ function renderReddit() {
   if (!items.some((i) => i.id === rd.sel)) rd.sel = window.innerWidth > 900 ? items[0]?.id ?? null : null;
   $('#rdList').innerHTML = items.length ? items.map((i) => {
     const m = i.meta || {};
-    const meta = [sourceLabel(m.sub), ago(whenOf(i)).replace(' ago', ''), m.segmentLabel].filter(Boolean);
+    const meta = [sourceLabel(m.sub), ago(whenOf(i)).replace(' ago', '')];
     return `<button class="ib-row ${i.id === rd.sel ? 'sel' : ''}" role="option" aria-selected="${i.id === rd.sel}" data-id="${i.id}">
       <span class="sc ${i.band?.id}" title="${esc(i.band?.label)}">${i.score ?? 0}</span>
       <span class="ib-main"><span class="ib-title">${esc(i.title)}</span><span class="ib-meta">${meta.map(esc).join(' · ')}</span></span>
@@ -1003,24 +985,12 @@ const WEIGHT_HELP = {
   techMatch: 'Tech stack match with candidate core skills',
   recency: 'Time since the latest dated hiring or funding publication',
   hasEmail: 'Verified founder or decision-maker email found',
-  novelty: 'Freshly discovered startup opportunity'
 };
 
 async function loadConfig() {
-  const [r, cand] = await Promise.all([api('/config'), api('/candidate').catch(() => null)]);
+  const [r] = await Promise.all([api('/config'), loadProfilePage()]);
   state.config = r.config;
   renderConfigForm(r.config, r.learned);
-
-  if (cand) {
-    if ($('#candName')) $('#candName').value = cand.name || '';
-    if ($('#candRoles')) $('#candRoles').value = (cand.targetRoles || []).join(', ');
-    if ($('#candSkills')) $('#candSkills').value = (cand.skills || []).join(', ');
-    if ($('#candPortfolio')) $('#candPortfolio').value = cand.portfolioUrl || '';
-    if ($('#candGithub')) $('#candGithub').value = cand.githubUrl || '';
-    if ($('#candLinkedin')) $('#candLinkedin').value = cand.linkedinUrl || '';
-    if ($('#candExp')) $('#candExp').value = cand.experience || '';
-    if ($('#candPitch')) $('#candPitch').value = cand.oneLinerPitch || '';
-  }
 }
 
 function renderConfigForm(c, learned = {}) {
@@ -1045,7 +1015,7 @@ function renderConfigForm(c, learned = {}) {
     <div class="panel"><div class="panel-head"><h3>Outreach settings</h3></div>
       <div class="cfg-row"><span>Daily outbound quota</span>${range('dailyQuota', c.dailyQuota || 20, 5, 50)}</div>
       <div class="cfg-row"><span>Small team max headcount (founder direct hiring)</span>${range('contacts.smallTeamMax', c.contacts?.smallTeamMax || 50, 5, 200, 5)}</div>
-      <div class="cfg-field"><label>Email lookup provider (API key required on server)</label><select class="input" data-path="contacts.emailProvider">${['auto', 'apollo', 'hunter', 'sprouts'].map((v) => `<option value="${v}" ${c.contacts?.emailProvider === v ? 'selected' : ''}>${v === 'auto' ? 'Auto (whichever API key is configured)' : v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
+      <div class="cfg-field"><label>Email lookup provider (API key required on server)</label><select class="input" data-path="contacts.emailProvider">${['auto', 'apollo', 'hunter'].map((v) => `<option value="${v}" ${c.contacts?.emailProvider === v ? 'selected' : ''}>${v === 'auto' ? 'Auto (whichever API key is configured)' : v[0].toUpperCase() + v.slice(1)}</option>`).join('')}</select></div>
       <div class="cfg-row"><span>Monthly lookup cap</span>${range('contacts.monthlyLookupCap', c.contacts?.monthlyLookupCap || 100, 0, 1000, 10)}</div></div>`;
   $('#cfgRaw').value = JSON.stringify(c, null, 2);
 }
@@ -1080,36 +1050,21 @@ $('#cfgSave').onclick = async () => {
 $('#cfgReset').onclick = async () => { if (!confirm('Reset all config to defaults?')) return; await api('/config/reset', { method: 'POST' }); toast('Defaults restored'); loadConfig(); };
 $('#cfgRawApply').onclick = () => { try { state.config = JSON.parse($('#cfgRaw').value); renderConfigForm(state.config); toast('Applied to form. Preview or save.'); } catch (e) { toast(`Invalid JSON: ${e.message}`); } };
 
-const saveCandBtn = $('#saveCandidateBtn');
-if (saveCandBtn) {
-  saveCandBtn.onclick = async () => {
-    const body = {
-      name: $('#candName').value.trim(),
-      targetRoles: $('#candRoles').value.split(',').map((s) => s.trim()).filter(Boolean),
-      skills: $('#candSkills').value.split(',').map((s) => s.trim()).filter(Boolean),
-      portfolioUrl: $('#candPortfolio').value.trim(),
-      githubUrl: $('#candGithub').value.trim(),
-      linkedinUrl: $('#candLinkedin').value.trim(),
-      experience: $('#candExp').value.trim(),
-      oneLinerPitch: $('#candPitch').value.trim()
-    };
-    try {
-      await api('/candidate', { method: 'PUT', body });
-      toast('Profile saved.');
-      loadStats();
-    } catch (err) {
-      toast(err.message);
-    }
-  };
-}
-
 // ---------- scan ----------
 $('#scanBtn').onclick = async () => {
   $('#scanBtn').classList.add('scanning');
-  await api('/scan', { method: 'POST' });
-  toast('Scan requested.');
+  $('#menu').open = false;
+  try {
+    await api('/scan', { method: 'POST' });
+    toast('Scan started. New jobs appear as they are found.');
+  } catch (error) {
+    toast(error.message);
+  }
   setTimeout(loadStats, 1500);
 };
+
+// Close the account menu on an outside click (Escape is handled with the drawer).
+document.addEventListener('click', (e) => { if (!e.target.closest('#menu')) $('#menu').open = false; });
 
 // ---------- live stream ----------
 function connectStream() {
@@ -1131,11 +1086,12 @@ function connectStream() {
   const refreshStats = () => { clearTimeout(statsTimer); statsTimer = setTimeout(loadStats, 800); };
   es.addEventListener('stats', refreshStats);
   es.addEventListener('source', () => { refreshStats(); if (state.view === 'sources') { clearTimeout(window.__srcT); window.__srcT = setTimeout(loadSources, 1200); } });
-  es.onerror = () => { $('#engine').className = 'engine off'; $('#engineText').textContent = 'Reconnecting…'; };
+  es.onerror = () => setEngine('off', 'Reconnecting…');
   es.onopen = () => loadStats();
 }
 
 route();
+initProfile();
 if (!new URLSearchParams(location.search).has('static')) {
   connectStream();
   setInterval(loadStats, 20000);
@@ -1143,7 +1099,8 @@ if (!new URLSearchParams(location.search).has('static')) {
 
 api('/me').then(account => {
   $('#accountEmail').textContent = 'Signed in as ' + account.email;
-  $('#logoutBtn').title = account.email;
+  $('#menuEmail').textContent = account.email;
+  $('#meInitial').textContent = (account.name || account.email || '?').trim()[0].toUpperCase();
 }).catch(() => {});
 $('#logoutBtn').onclick = async () => {
   try {
@@ -1178,7 +1135,7 @@ deleteDialog.addEventListener('cancel', event => {
 deleteForm.onsubmit = async event => {
   event.preventDefault();
   if (deleteConfirmation.value !== 'DELETE' || cancelDelete.disabled) return;
-  accountDeletionPending = true;
+  setRedirectOnSignOut(false);
   deleteButton.disabled = true;
   cancelDelete.disabled = true;
   deleteConfirmation.readOnly = true;
@@ -1192,7 +1149,7 @@ deleteForm.onsubmit = async event => {
     if (!result.gmailRevoked) params.set('gmail', 'review');
     location.replace('/login?' + params);
   } catch (error) {
-    accountDeletionPending = false;
+    setRedirectOnSignOut(true);
     deleteStatus.textContent = error.message;
     deleteButton.disabled = false;
     cancelDelete.disabled = false;

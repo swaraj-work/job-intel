@@ -1,5 +1,5 @@
 import { q, tx, inCatalog, inWorkspace, getSetting, setSetting, workspaceId, retryWorkspaceDeletions } from './db.js';
-import { SEED_SOURCES, RETIRED_SOURCES } from './sources/index.js';
+import { SEED_SOURCES } from './sources/index.js';
 import { tickSources } from './scheduler.js';
 import { processBatch, enrichLoop } from './pipeline/processor.js';
 import { agentCycle } from './agent.js';
@@ -22,7 +22,6 @@ export function seedSources() {
     s.min_cadence || 15, s.max_cadence || 720, Number(enabled));
     if (key && !workspaceId()) q.run('UPDATE sources SET enabled = ? WHERE id = ?', Number(enabled), s.id);
   }
-  for (const id of RETIRED_SOURCES) q.run("UPDATE sources SET enabled = 0 WHERE id = ? AND created_by = 'system'", id);
 }
 
 export function initializeDiscovery() {

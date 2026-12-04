@@ -1,12 +1,13 @@
 import { outreachDraft } from './outreach.js';
 import * as cheerio from 'cheerio';
-import { q, J, nowIso } from '../db.js';
+import { q, nowIso } from '../db.js';
 import { fetchText } from '../util/http.js';
 import { domainOf, normName, clip } from '../util/text.js';
-import { getConfig } from '../config.js';
 import * as llm from './llm.js';
 import { log } from '../bus.js';
 import { researchPeople } from './people.js';
+import { outreachCandidate } from '../profile/store.js';
+import { bestProject } from '../profile/model.js';
 
 // Tech stack detection patterns
 const TECH_PATTERNS = [
@@ -107,12 +108,12 @@ async function findWebsite(company) {
 }
 
 export function heuristicPitch(company, events, contact = null) {
-  return outreachDraft(company, events, getConfig().candidate || {}, contact);
+  return outreachDraft(company, events, outreachCandidate(), contact);
 }
 
 async function llmPitch(company, events, enr, contact) {
-  const cfg = getConfig();
-  const cand = cfg.candidate || {};
+  const cand = outreachCandidate();
+  const project = bestProject(cand.projects, enr?.techStack || []);
   const facts = {
     company: company.name,
     sector: company.sector,
@@ -127,6 +128,9 @@ async function llmPitch(company, events, enr, contact) {
       portfolio: cand.portfolioUrl,
       github: cand.githubUrl,
       experience: cand.experience,
+      pitch: cand.oneLinerPitch,
+      mostRelevantProject: project ? { name: project.name, description: project.oneLiner, link: project.url || project.repo, stack: project.stack } : null,
+      aboutMe: cand.aboutMe ? cand.aboutMe.slice(0, 3000) : undefined,
     },
   };
 
@@ -135,7 +139,8 @@ STRICT RULES:
 1. Maximum 4 to 5 lines of body text. Never long, verbose paragraphs.
 2. NO corporate clichés: do NOT use "I hope this email finds you well", "I was thrilled to read", "prestigious company".
 3. Hook: Reference their exact trigger (recent seed round, YC batch, or hiring post).
-4. Value: State the engineer's core stack and how they can build features fast without onboarding friction.
+4. Value: Mention the candidate's most relevant project (with its link) and core stack. Use only facts from the candidate data; never invent.
+   Write in a ${cand.tone === 'formal' ? 'polished, formal' : 'warm, direct'} tone.
 5. Frictionless CTA: "Open to a quick 10-min chat this week?"
 6. Subject line must be lower-case, natural, and intriguing (e.g. "junior backend role" or "saw your seed round - quick question").`;
 

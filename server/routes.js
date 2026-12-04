@@ -2,33 +2,29 @@ import { outreachDraft } from './pipeline/outreach.js';
 import { isEnterpriseName } from './pipeline/extract.js';
 import { matchOpening, fundingSignal, profileMatch } from './pipeline/opportunities.js';
 import express from 'express';
-import { q, J, nowIso, getSetting, setSetting, tx, WorkspaceDeletedError } from './db.js';
+import { q, J, nowIso, getSetting, setSetting, tx } from './db.js';
 import { getConfig, saveConfig, resetConfig, DEFAULT_CONFIG } from './config.js';
 import { computeScore, rescore, rescoreAll } from './pipeline/score.js';
 import { enrichCompany, heuristicPitch } from './pipeline/enrich.js';
 import { fetchSource, SOURCE_KINDS } from './sources/index.js';
 import { runSource, runAllNow, runningSources, ingest } from './scheduler.js';
-import { agentCycle, lookalike } from './agent.js';
+import { agentCycle } from './agent.js';
 import { processorStats, queueDepth } from './pipeline/processor.js';
 import * as llm from './pipeline/llm.js';
-import { REDDIT_SEGMENTS, REDDIT_INTENTS, REDDIT_BANDS, bandOf } from './pipeline/intel.js';
+import { REDDIT_BANDS, bandOf } from './pipeline/intel.js';
 import { bus, recentActivity, log } from './bus.js';
 import { sha1, fmtUsdM } from './util/text.js';
 import { publicUrl } from './util/public-network.js';
-import { rateLimit } from './util/limits.js';
+import { wrap, allow } from './util/route.js';
+import { profileRouter } from './profile/routes.js';
+import { outreachCandidate } from './profile/store.js';
 import { sessionActive } from './auth.js';
 import { targetPlan, contactsOf, saveContacts, suppressContact } from './pipeline/people.js';
 import { findEmail, providerStatus } from './pipeline/email-finders.js';
-import { companySnapshot, cachedSnapshot, findDecisionMakers, findLinkedIn, usage as sproutsUsage, SproutsError } from './pipeline/sprouts.js';
-import { fetchTraction, cachedTraction, usageToday, configured as tractionConfigured, ApiError as TractionError } from './pipeline/traction.js';
 
 export const api = express.Router();
-const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(e instanceof WorkspaceDeletedError ? 410 : 400).json({ error: e.message }));
-const actionLimit = (req, res, key, max, ms) => {
-  if (rateLimit(`action:${req.account.id}:${key}`, max, ms)) return true;
-  res.status(429).json({ error: 'Please wait before trying again' });
-  return false;
-};
+api.use('/profile', profileRouter);
+
 
 api.get('/me', (req, res) => {
   const { name, email } = req.account;
@@ -41,7 +37,7 @@ const dayAgoIso = (d = 1) => new Date(Date.now() - d * 86400000).toISOString();
 function eventView(e) {
   return {
     id: e.id, type: e.type, title: e.title, summary: e.summary, url: e.url, stage: e.stage, amount: e.amount_text || fmtUsdM(e.amount_usd_m),
-    amountUsdM: e.amount_usd_m, investors: J(e.investors, []), markets: J(e.markets, []), signals: J(e.signals, []), competitors: J(e.competitors, []),
+    amountUsdM: e.amount_usd_m, investors: J(e.investors, []), signals: J(e.signals, []),
     corroborations: e.corroborations, extraUrls: J(e.extra_urls, []), occurredAt: e.occurred_at, createdAt: e.created_at, source: e.source_name || e.source_id,
   };
 }
@@ -72,7 +68,7 @@ function companyView(c, events, checkpoint) {
   }
   return {
     id: c.id, name: c.name, sector: c.sector, city: c.city, description: c.description, website: c.website, domain: c.domain, logo: c.logo,
-    size: c.size, sellsIntl: c.sells_intl, markets: J(c.markets, []), status: c.status, feedback: c.feedback, score: c.score,
+    size: c.size, status: c.status, feedback: c.feedback, score: c.score,
     breakdown: J(c.breakdown, []), why: c.why, pitch: emailDraft, notes: c.notes, confidence: c.confidence,
     firstSeenAt: c.first_seen_at, lastEventAt: c.last_event_at, enrichedAt: c.enriched_at,
     applicationStatus: c.application_status || 'new',
@@ -81,8 +77,7 @@ function companyView(c, events, checkpoint) {
     techStack,
     emailDraft,
     outreachSubject,
-    roleMatch: c.role_match || null,
-    enrichment: enr ? { found: enr.found, url: enr.url, title: enr.title, techStack: enr.techStack || techStack, ats: enr.ats, careersLink: enr.careersLink, social: enr.social, locales: enr.hreflangs?.length || 0 } : null,
+    enrichment: enr ? { found: enr.found, url: enr.url, title: enr.title, techStack: enr.techStack || techStack, ats: enr.ats, careersLink: enr.careersLink, social: enr.social } : null,
     funding: funding ? { stage: funding.stage, amount: funding.amount_text || fmtUsdM(funding.amount_usd_m), date: funding.occurred_at, investors: J(funding.investors, []), type: funding.type } : null,
     signals,
     latest: ev[0] ? { type: ev[0].type, title: ev[0].title, url: ev[0].url, source: ev[0].source_name || ev[0].source_id, at: ev[0].occurred_at } : null,
@@ -238,14 +233,12 @@ api.get('/brief', wrap((req, res) => {
     picks.push({ c, explore: true });
   }
   const evs = eventsFor(picks.map((p) => p.c.id));
-  const intel = q.all(`SELECT * FROM intel WHERE created_at > ? AND category != 'voice' ORDER BY importance DESC, published_at DESC LIMIT 8`, checkpoint);
   const redditHot = q.get(`SELECT COUNT(*) n FROM intel WHERE category = 'voice' AND status = 'new' AND score >= 80 AND created_at > ?`, checkpoint).n;
   res.json({
     checkpoint,
     totalNew: cands.filter((c) => c.first_seen_at > checkpoint).length,
     totalUpdated: cands.filter((c) => c.first_seen_at <= checkpoint).length,
     leads: picks.map(({ c, explore }) => ({ ...publicView(companyView(c, evs.get(c.id) || [], checkpoint)), explore })),
-    intel,
     redditHot,
   });
 }));
@@ -274,7 +267,6 @@ function leadQuery(qs) {
   if (qs.stage) { where.push('EXISTS (SELECT 1 FROM events e WHERE e.company_id = c.id AND e.stage = ?)'); p.push(qs.stage); }
   if (qs.source) { where.push('EXISTS (SELECT 1 FROM events e WHERE e.company_id = c.id AND e.source_id = ?)'); p.push(qs.source); }
   if (qs.type) { where.push('EXISTS (SELECT 1 FROM events e WHERE e.company_id = c.id AND e.type = ?)'); p.push(qs.type); }
-  if (qs.intl === '1') where.push(`(c.sells_intl IN ('yes','likely') OR c.markets != '[]')`);
   if (qs.days) { where.push('c.last_event_at > ?'); p.push(dayAgoIso(Number(qs.days))); }
   if (qs.hideEnterprise === '1') where.push(`c.size != 'enterprise'`);
   const order = { recent: 'c.last_event_at DESC', new: 'c.first_seen_at DESC', name: 'c.name COLLATE NOCASE' }[qs.sort] || 'c.score DESC, c.last_event_at DESC';
@@ -326,16 +318,12 @@ api.get('/leads/:id', wrap((req, res) => {
   const c = q.get('SELECT * FROM companies WHERE id = ?', req.params.id);
   if (!c) return res.status(404).json({ error: 'Not found' });
   const events = q.all(`SELECT e.*, s.name source_name FROM events e LEFT JOIN sources s ON s.id = e.source_id WHERE company_id = ? ORDER BY occurred_at DESC`, c.id);
-  if (!c.seen_at) q.run('UPDATE companies SET seen_at = ? WHERE id = ?', nowIso(), c.id);
   const v = companyView(c, events);
-  const enr = J(c.enrichment, null);
   res.json({
     ...publicView(v),
     events: events.map(eventView),
     contacts: v._contacts.map((x) => contactView(x, v._primaryId)),
-    inboxes: enr?.emails || [],
     emailProviders: providerStatus(),
-    sprouts: sproutsUsage(),
   });
 }));
 
@@ -346,7 +334,7 @@ api.get('/leads/:id/outreach-draft', wrap((req, res) => {
   const contacts = contactsOf(company.id);
   const primaryId = targetPlan(company, contacts).primaryId;
   const contact = contacts.find(person => person.id === primaryId);
-  const draft = outreachDraft(company, events, getConfig().candidate || {}, contact, req.query.template);
+  const draft = outreachDraft(company, events, outreachCandidate(), contact, req.query.template);
   if (!draft) return res.status(400).json({ error: 'This template is unavailable for this company.' });
   res.json(draft);
 }));
@@ -469,18 +457,6 @@ api.patch('/leads/:id/application', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-api.get('/candidate', wrap((req, res) => {
-  res.json(getConfig().candidate || {});
-}));
-
-api.put('/candidate', wrap((req, res) => {
-  const cfg = getConfig();
-  const next = { ...cfg, candidate: { ...cfg.candidate, ...(req.body || {}) } };
-  const updated = saveConfig(next);
-  rescoreAll();
-  res.json({ ok: true, candidate: updated.candidate });
-}));
-
 // Bounded learning: feedback nudges sector weight (±25% max) and source quality counters.
 function learnFromFeedback(c, prev, next) {
   const learned = getSetting('learned', { sector: {} });
@@ -504,48 +480,7 @@ api.post('/leads/:id/enrich', wrap(async (req, res) => {
   res.json({ ok: true, enrichment: enr });
 }));
 
-// ---------- sprouts (on click only; every call is cached and capped) ----------
-const sproutsWrap = (fn) => wrap(async (req, res) => {
-  try { res.json(await fn(req)); } catch (e) { if (e instanceof SproutsError) return res.status(400).json({ error: e.message }); throw e; }
-});
-api.get('/leads/:id/sprouts', wrap((req, res) => res.json({ usage: sproutsUsage(), snapshot: cachedSnapshot(Number(req.params.id)) })));
-api.post('/leads/:id/sprouts/snapshot', sproutsWrap(async (req) => ({ snapshot: await companySnapshot(Number(req.params.id), { refresh: Boolean(req.body?.refresh) }), usage: sproutsUsage() })));
-api.post('/leads/:id/sprouts/people', sproutsWrap(async (req) => ({ ...(await findDecisionMakers(Number(req.params.id))), usage: sproutsUsage() })));
-api.post('/contacts/:id/linkedin', sproutsWrap(async (req) => ({ ...(await findLinkedIn(Number(req.params.id))), usage: sproutsUsage() })));
-
-// ---------- traction (DataForSEO) ----------
-api.get('/leads/:id/traction', wrap((req, res) => {
-  const c = q.get('SELECT id, domain FROM companies WHERE id = ?', req.params.id);
-  if (!c) return res.status(404).json({ error: 'Not found' });
-  res.json({ configured: tractionConfigured(), domain: c.domain, usage: usageToday(), traction: cachedTraction(c.id) });
-}));
-
-api.post('/leads/:id/traction', wrap(async (req, res) => {
-  try {
-    const t = await fetchTraction(Number(req.params.id), { refresh: Boolean(req.body?.refresh) });
-    res.json({ ok: true, traction: t, usage: usageToday() });
-  } catch (e) {
-    if (e instanceof TractionError) return res.status(400).json({ error: e.message });
-    throw e;
-  }
-}));
-
-api.post('/leads/:id/lookalike', wrap((req, res) => {
-  const ids = lookalike(Number(req.params.id));
-  res.json({ ok: true, sources: ids });
-}));
-
-// ---------- intel ----------
-api.get('/intel', wrap((req, res) => {
-  const cat = req.query.category;
-  const rows = cat && cat !== 'voice'
-    ? q.all('SELECT i.*, s.name source_name FROM intel i LEFT JOIN sources s ON s.id = i.source_id WHERE i.category = ? ORDER BY COALESCE(i.published_at, i.created_at) DESC LIMIT 150', cat)
-    : q.all(`SELECT i.*, s.name source_name FROM intel i LEFT JOIN sources s ON s.id = i.source_id WHERE i.category != 'voice' ORDER BY COALESCE(i.published_at, i.created_at) DESC LIMIT 150`);
-  const counts = q.all(`SELECT category, COUNT(*) n FROM intel WHERE category != 'voice' GROUP BY category`);
-  res.json({ items: rows.map((r) => ({ ...r, meta: J(r.meta, {}) })), counts });
-}));
-
-// ---------- reddit (buyer intent) ----------
+// ---------- reddit hiring posts ----------
 api.get('/reddit', wrap((req, res) => {
   const where = [`i.category = 'voice'`];
   const p = [];
@@ -556,17 +491,16 @@ api.get('/reddit', wrap((req, res) => {
   if (band) { const i = REDDIT_BANDS.indexOf(band); where.push('COALESCE(i.score, 0) >= ?'); p.push(band.min); if (i > 0) { where.push('COALESCE(i.score, 0) < ?'); p.push(REDDIT_BANDS[i - 1].min); } }
   const rows = q.all(`SELECT i.*, s.name source_name FROM intel i LEFT JOIN sources s ON s.id = i.source_id WHERE ${where.join(' AND ')}
     ORDER BY COALESCE(i.published_at, i.created_at) DESC LIMIT 300`, ...p).map((r) => ({ ...r, meta: J(r.meta, {}) }));
-  const items = rows.filter((r) => (!req.query.segment || r.meta.segment === req.query.segment) && (!req.query.intent || (r.meta.intents || []).includes(req.query.intent)));
-  const facet = (k) => rows.reduce((m, r) => { for (const v of [].concat(k === 'intent' ? r.meta.intents || [] : r.meta[k] || [])) m[v] = (m[v] || 0) + 1; return m; }, {});
   const status = Object.fromEntries(q.all(`SELECT status, COUNT(*) n FROM intel WHERE category = 'voice' GROUP BY status`).map((r) => [r.status, r.n]));
-  res.json({ items: items.slice(0, 300).map((r) => ({ ...r, band: bandOf(r.score || 0) })), bands: REDDIT_BANDS, segments: REDDIT_SEGMENTS, intents: REDDIT_INTENTS, facets: { segment: facet('segment'), intent: facet('intent') }, status });
+  res.json({ items: rows.map((r) => ({ ...r, band: bandOf(r.score || 0) })), bands: REDDIT_BANDS, status });
 }));
 
-// Weekly voice-of-customer report: what people ask, which providers they complain about, and which subs yield leads.
+// Weekly summary: how many hiring posts arrived, how urgent they were, and which subreddits produced them.
 api.get('/reddit/report', wrap((req, res) => {
   const since = new Date(Date.now() - 7 * 86400000).toISOString();
   const rows = q.all(`SELECT score, status, meta FROM intel WHERE category = 'voice' AND COALESCE(published_at, created_at) > ?`, since).map((r) => ({ ...r, meta: J(r.meta, {}) }));
-  const count = (fn) => rows.reduce((m, r) => { for (const k of [].concat(fn(r) || [])) m[k] = (m[k] || 0) + 1; return m; }, {});
+  const bands = {};
+  for (const r of rows) bands[bandOf(r.score || 0).id] = (bands[bandOf(r.score || 0).id] || 0) + 1;
   const subs = {};
   for (const r of rows) {
     for (const sub of String(r.meta.sub || 'search').split('+')) {
@@ -576,13 +510,7 @@ api.get('/reddit/report', wrap((req, res) => {
   }
   res.json({
     since, total: rows.length,
-    bands: count((r) => bandOf(r.score || 0).id),
-    intents: count((r) => r.meta.intents),
-    segments: count((r) => r.meta.segment),
-    fit: count((r) => r.meta.fit),
-    providers: count((r) => r.meta.providers),
-    complaints: count((r) => (r.meta.unhappy ? r.meta.providers : [])),
-    restricted: rows.filter((r) => r.meta.restricted).length,
+    bands,
     subs: Object.entries(subs).map(([sub, v]) => ({ sub, ...v })).sort((a, b) => b.lead - a.lead || b.high - a.high || b.posts - a.posts).slice(0, 12),
   });
 }));
@@ -612,7 +540,7 @@ function sourceFromBody(b) {
     search: cleanText(b.search, 300), sub: cleanText(b.sub, 24), board: cleanText(b.board, 80) };
   if (b.sub && !/^[a-z0-9_]+$/i.test(b.sub)) throw new Error('Invalid subreddit name');
   if (!SOURCE_KINDS.includes(kind)) throw new Error(`kind must be one of ${SOURCE_KINDS.join(', ')}`);
-  const category = ['leads', 'intel', 'voice'].includes(b.category) ? b.category : kind === 'reddit' ? 'voice' : 'leads';
+  const category = ['leads', 'voice'].includes(b.category) ? b.category : kind === 'reddit' ? 'voice' : 'leads';
   let params, name;
   if (kind === 'ashby') {
     if (!/^[a-z0-9_-]{1,80}$/i.test(b.board || '')) throw new Error('Enter an Ashby board name');
@@ -627,14 +555,14 @@ function sourceFromBody(b) {
 }
 
 api.post('/sources/test', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'source-test', 5, 60_000)) return;
+  if (!allow(req, res, 'source-test', 5, 60_000)) return;
   const s = sourceFromBody(req.body || {});
   const items = await fetchSource(s);
   res.json({ ok: true, count: items.length, sample: items.slice(0, 5).map((i) => ({ title: i.title, date: i.published_at })) });
 }));
 
 api.post('/sources', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'source-add', 5, 60_000)) return;
+  if (!allow(req, res, 'source-add', 5, 60_000)) return;
   const s = sourceFromBody(req.body || {});
   if (q.get('SELECT 1 FROM sources WHERE id = ?', s.id)) throw new Error('This source already exists');
   const count = () => q.get("SELECT COUNT(*) AS n FROM sources WHERE created_by = 'user'").n;
@@ -658,7 +586,7 @@ api.patch('/sources/:id', wrap((req, res) => {
   const b = req.body || {};
   if (typeof b.enabled === 'boolean') q.run('UPDATE sources SET enabled = ?, next_run_at = CASE WHEN ? THEN NULL ELSE next_run_at END, expires_at = CASE WHEN ? AND created_by = \'agent\' THEN NULL ELSE expires_at END WHERE id = ?', b.enabled ? 1 : 0, b.enabled ? 1 : 0, b.enabled ? 1 : 0, s.id);
   if (s.created_by !== 'system' && Number.isFinite(Number(b.cadence_min)) && Number(b.cadence_min) > 0) q.run('UPDATE sources SET cadence_min = ? WHERE id = ?', Math.min(1440, Math.max(15, Number(b.cadence_min))), s.id);
-  if (b.category && ['leads', 'intel', 'voice'].includes(b.category)) q.run('UPDATE sources SET category = ? WHERE id = ?', b.category, s.id);
+  if (b.category && ['leads', 'voice'].includes(b.category)) q.run('UPDATE sources SET category = ? WHERE id = ?', b.category, s.id);
   res.json({ ok: true });
 }));
 
@@ -671,19 +599,19 @@ api.delete('/sources/:id', wrap((req, res) => {
 }));
 
 api.post('/sources/:id/run', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'run-source', 6, 60_000)) return;
+  if (!allow(req, res, 'run-source', 6, 60_000)) return;
   res.json(await runSource(req.params.id, { manual: true }));
 }));
 
 api.post('/scan', wrap((req, res) => {
-  if (!actionLimit(req, res, 'scan', 1, 60_000)) return;
+  if (!allow(req, res, 'scan', 1, 60_000)) return;
   runAllNow();
   log('scan', 'Manual scan of all enabled sources triggered');
   res.json({ ok: true });
 }));
 
 api.post('/agent/run', wrap(async (req, res) => {
-  if (!actionLimit(req, res, 'agent', 1, 15 * 60_000)) return;
+  if (!allow(req, res, 'agent', 1, 15 * 60_000)) return;
   const ids = await agentCycle({ force: true });
   res.json({ ok: true, added: ids || [] });
 }));
@@ -741,7 +669,7 @@ api.get('/stream', (req, res) => {
   const send = event => data => {
     if (!res.write(`event: ${event}\ndata: ${JSON.stringify(data ?? {})}\n\n`)) res.end();
   };
-  const handlers = { activity: send('activity'), lead: send('lead'), intel: send('intel'), source: send('source'), stats: send('stats'), traction: send('traction') };
+  const handlers = { activity: send('activity'), lead: send('lead'), source: send('source'), stats: send('stats') };
   const subscriptions = Object.entries(handlers).map(([event, handler]) => bus.on(event, (data) => {
     if (sessionActive(req.account.token_hash)) handler(data);
     else res.end();

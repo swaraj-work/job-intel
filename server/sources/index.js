@@ -171,8 +171,7 @@ export async function fetchSource(source) {
   return items.filter((i) => i.url && i.title);
 }
 
-// Seed catalogue for Seed funding, fresh hiring posts, YC startups, and builder feeds.
-export const RETIRED_SOURCES = ['rd-fira', 'rd-saas-india', 'rbi-press', 'rbi-notifications', 'gn-competitors', 'gn-xb-payments', 'gn-export-policy', 'gn-payglocal'];
+// Built-in sources: fresh hiring posts, seed funding news, YC startups and builder feeds.
 
 const fast = { cadence_min: 10, min_cadence: 5, max_cadence: 20 };
 export const SEED_SOURCES = [
